@@ -1,0 +1,1920 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AeroLog — Personal Flight Log</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        serif: ['Cormorant Garamond', 'Georgia', 'serif'],
+                        display: ['Cinzel', 'Georgia', 'serif'],
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+                    },
+                    colors: {
+                        obsidian: {
+                            950: '#09090B',
+                            900: '#111115',
+                            850: '#16161B',
+                            800: '#1C1C22',
+                            700: '#272730',
+                        },
+                        alabaster: '#F4F1EA',
+                        taupe: '#938E87',
+                        velvet: 'var(--theme-accent)',
+                        plum: 'var(--theme-accent-deep)',
+                        rosewood: 'var(--theme-accent-bright)',
+                        wine: 'var(--theme-accent-wine)',
+                        sage: '#7D9B8A',
+                        stone: '#6B7280',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+    <!-- Leaflet.js -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <!-- Dynamic Theme Override Stylesheet -->
+    <style id="dynamicThemeOverrides"></style>
+
+    <style>
+        :root {
+            --glow-x: 50%;
+            --glow-y: 12%;
+            --hemisphere-x: 42%;
+            --hemisphere-y: 18%;
+            --hemisphere-color: rgba(82, 108, 148, 0.14);
+            --theme-accent: #6E1E36;
+            --theme-accent-bright: #A34461;
+            --theme-accent-deep: #4A182B;
+            --theme-accent-wine: #3B0E1D;
+            --theme-glow-rgb: 163, 68, 97;
+            --theme-ambient-rgb: 110, 30, 54;
+            --theme-accent-soft: rgba(110, 30, 54, 0.16);
+            --theme-border-soft: rgba(163, 68, 97, 0.45);
+            --theme-selection-bg: rgba(110, 30, 54, 0.4);
+            --theme-calendar-hue: 305deg;
+            --theme-chart-bar: rgba(110, 30, 54, 0.85);
+            --theme-chart-fill: rgba(110, 30, 54, 0.24);
+            --ease-metal: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        html {
+            scroll-behavior: smooth;
+            background-color: #09090B;
+            color: #F4F1EA;
+        }
+
+        ::selection {
+            background-color: var(--theme-selection-bg);
+            color: #F4F1EA;
+        }
+
+        button:focus, input:focus, select:focus, textarea:focus, [role="button"]:focus, [tabindex]:focus { outline: none; }
+        button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible, [tabindex]:focus-visible {
+            outline: none;
+            border-color: rgba(var(--theme-glow-rgb), 0.65) !important;
+            box-shadow: 0 0 0 2px rgba(110, 30, 54, 0.28), 0 0 0 5px rgba(var(--theme-glow-rgb), 0.18);
+        }
+
+        .tabular-nums, .font-mono, .leaflet-tooltip, #mapHoverReadout { font-variant-numeric: tabular-nums; }
+
+        .atmosphere-backdrop {
+            position: fixed; inset: 0; pointer-events: none; z-index: 0;
+            background:
+                radial-gradient(ellipse 65% 45% at 8% 0%, rgba(72, 98, 138, 0.14), transparent 70%),
+                radial-gradient(ellipse 65% 45% at 92% 0%, rgba(var(--theme-ambient-rgb), 0.16), transparent 70%),
+                radial-gradient(circle 55% at var(--hemisphere-x) var(--hemisphere-y), var(--hemisphere-color), transparent 68%),
+                radial-gradient(circle 48% at var(--glow-x) var(--glow-y), rgba(var(--theme-glow-rgb), 0.12), transparent 65%),
+                radial-gradient(ellipse 90% 80% at 50% 45%, #09090B 20%, #070709 100%);
+        }
+
+        .graticule-layer {
+            position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: 0.04;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cg fill='none' stroke='%23F4F1EA' stroke-width='0.75'%3E%3Cpath d='M0 40 H160 M0 80 H160 M0 120 H160 M40 0 V160 M80 0 V160 M120 0 V160'/%3E%3C/g%3E%3C/svg%3E");
+        }
+
+        .noise-layer {
+            position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0.032;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+        }
+
+        .band-obsidian {
+            background-image: linear-gradient(180deg, rgba(244, 241, 234, 0.032) 0%, rgba(244, 241, 234, 0) 2px), linear-gradient(180deg, rgba(13, 13, 16, 0.94) 0%, rgba(9, 9, 11, 0.97) 55%, rgba(7, 7, 9, 0.99) 100%);
+        }
+        .band-slate {
+            background-image: linear-gradient(180deg, rgba(244, 241, 234, 0.038) 0%, rgba(244, 241, 234, 0) 2px), linear-gradient(180deg, rgba(18, 20, 26, 0.95) 0%, rgba(13, 14, 19, 0.97) 55%, rgba(10, 11, 15, 0.99) 100%);
+        }
+        .band-plum-slate {
+            background-image: linear-gradient(180deg, rgba(var(--theme-glow-rgb), 0.07) 0%, rgba(244, 241, 234, 0) 2px), linear-gradient(180deg, rgba(23, 20, 27, 0.96) 0%, rgba(17, 15, 20, 0.98) 55%, rgba(12, 11, 15, 0.99) 100%);
+        }
+
+        .meta-stamp {
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            font-size: 9px; line-height: 1.2; letter-spacing: 0.18em;
+            color: rgba(147, 142, 135, 0.68); text-transform: uppercase; pointer-events: none; user-select: none;
+        }
+
+        /* Fix #5: Unclipped, high-contrast FL tags straddling section boundaries */
+        .fl-divider {
+            position: relative;
+            overflow: visible !important;
+            isolation: isolate;
+        }
+        .fl-watermark-wrap {
+            position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0;
+        }
+        .fl-tag {
+            position: absolute;
+            top: 0;
+            right: 1.25rem;
+            transform: translateY(-50%);
+            z-index: 80;
+            display: inline-flex;
+            align-items: center;
+            opacity: 1 !important;
+            visibility: visible !important;
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            font-size: 10px;
+            line-height: 1.2;
+            font-weight: 500;
+            letter-spacing: 0.22em;
+            font-variant-numeric: tabular-nums;
+            color: var(--theme-accent-bright);
+            background-color: #0B0B0E;
+            padding: 0.28rem 0.72rem;
+            border: 1px solid rgba(var(--theme-glow-rgb), 0.72);
+            border-radius: 2px;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(244, 241, 234, 0.08);
+            user-select: none;
+            pointer-events: none;
+        }
+        @media (min-width: 640px) { .fl-tag { right: 2rem; } }
+
+        @keyframes compassSlowSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .compass-spin { animation: compassSlowSpin 90s linear infinite; transform-origin: center; }
+
+        @keyframes telemetryPulseGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(var(--theme-glow-rgb), 0.55); opacity: 0.9; }
+            50% { box-shadow: 0 0 12px 3px rgba(var(--theme-glow-rgb), 0.32); opacity: 1; }
+        }
+        .telemetry-pulse-dot { animation: telemetryPulseGlow 2.8s ease-in-out infinite; }
+
+        .reveal-banner-item {
+            opacity: 0; transform: translateY(14px);
+            transition: opacity 260ms var(--ease-metal), transform 260ms var(--ease-metal);
+        }
+        .banner-section.is-visible .reveal-banner-item { opacity: 1; transform: translateY(0); }
+
+        .activity-chart-card {
+            opacity: 0; transform: translateY(16px) scale(0.99);
+            transition: opacity 260ms var(--ease-metal), transform 260ms var(--ease-metal), border-color 200ms var(--ease-metal), box-shadow 240ms var(--ease-metal);
+        }
+        .activity-section.is-visible .activity-chart-card { opacity: 1; transform: translateY(0) scale(1); }
+        .activity-header-reveal { opacity: 0; transform: translateY(12px); transition: opacity 240ms var(--ease-metal), transform 240ms var(--ease-metal); }
+        .activity-section.is-visible .activity-header-reveal { opacity: 1; transform: translateY(0); }
+
+        .corridor-row-anim { opacity: 0; transform: translateY(10px); transition: opacity 240ms var(--ease-metal), transform 240ms var(--ease-metal); }
+        .corridors-section.is-visible .corridor-row-anim { opacity: 1; transform: translateY(0); }
+        .corridor-bar-fill { width: 0%; transition: width 260ms var(--ease-metal); }
+        .recent-flight-row-anim { opacity: 0; transform: translateY(12px); transition: opacity 240ms var(--ease-metal), transform 240ms var(--ease-metal); }
+        .corridors-section.is-visible .recent-flight-row-anim { opacity: 1; transform: translateY(0); }
+
+        .wizard-step { animation: wizardStepFade 220ms var(--ease-metal); }
+        @keyframes wizardStepFade { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: translateX(0); } }
+
+        .theme-corridor-bar { background-image: linear-gradient(to right, var(--theme-accent), var(--theme-accent-bright)) !important; }
+        .hover-border-velvet:hover { border-color: rgba(var(--theme-glow-rgb), 0.65) !important; }
+
+        .airport-dot {
+            background: rgba(var(--theme-glow-rgb), 0.62);
+            border: 1.5px solid rgba(9, 9, 11, 0.92);
+            border-radius: 50%;
+            box-shadow: 0 0 0 2px rgba(var(--theme-glow-rgb), 0.14);
+        }
+
+        .boarding-drawer-backdrop { transition: opacity 220ms var(--ease-metal), visibility 220ms var(--ease-metal); }
+        .boarding-drawer-backdrop.is-closed { opacity: 0; visibility: hidden; pointer-events: none; }
+        .boarding-drawer-panel { transition: transform 250ms var(--ease-metal); }
+        .boarding-drawer-backdrop.is-closed .boarding-drawer-panel { transform: translateX(100%); }
+        .boarding-perf { border-top: 1px dashed rgba(244, 241, 234, 0.18); position: relative; }
+        .drawer-cell-lift { transition: transform 190ms var(--ease-metal), background-color 190ms var(--ease-metal), border-color 190ms var(--ease-metal); }
+        .drawer-cell-lift:hover { transform: translateY(-1.5px); background-color: rgba(255, 255, 255, 0.03); border-color: rgba(var(--theme-glow-rgb), 0.32); }
+
+        .ledger-action-btn { transition: transform 180ms var(--ease-metal), background-color 180ms var(--ease-metal), color 180ms var(--ease-metal), box-shadow 180ms var(--ease-metal); }
+        .ledger-action-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.32); }
+
+        .theme-popover {
+            opacity: 0; visibility: hidden; transform: translateY(8px) scale(0.98);
+            transition: opacity 200ms var(--ease-metal), transform 200ms var(--ease-metal), visibility 200ms var(--ease-metal);
+            pointer-events: none;
+        }
+        .theme-popover.is-open { opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto; }
+
+        .luxury-surface {
+            position: relative;
+            background: linear-gradient(155deg, rgba(22, 23, 29, 0.96) 0%, rgba(15, 15, 19, 0.98) 58%, rgba(11, 11, 14, 0.99) 100%);
+            border-color: rgba(138, 152, 176, 0.20);
+            box-shadow: inset 0 1px 0 rgba(var(--theme-glow-rgb), 0.14), 0 18px 40px rgba(0, 0, 0, 0.42);
+        }
+
+        .highlight-tile-outer {
+            position: relative; perspective: 1200px; min-height: 288px; padding: 8px;
+            border: 1px solid rgba(244, 241, 234, 0.12); background: rgba(10, 10, 13, 0.72); border-radius: 2px;
+            transition: border-color 200ms var(--ease-metal), box-shadow 220ms var(--ease-metal);
+        }
+        .highlight-tile-outer.is-dragging { opacity: 0.45; transform: scale(0.98); }
+        .highlight-tile-outer.drag-over { border-color: var(--theme-accent-bright); }
+        .highlight-tile-inner { position: relative; width: 100%; height: 100%; min-height: 270px; transform-style: preserve-3d; transition: transform 260ms var(--ease-metal); }
+        .highlight-tile-outer.is-flipped .highlight-tile-inner { transform: rotateY(180deg); }
+        .highlight-face {
+            position: relative; width: 100%; height: 100%; min-height: 270px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+            background: linear-gradient(165deg, rgba(21, 19, 24, 0.98) 0%, rgba(13, 13, 16, 0.99) 100%);
+            border: 1px solid rgba(244, 241, 234, 0.14); border-radius: 2px; padding: 1.5rem 1.5rem 1.25rem;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+        .highlight-face-back { position: absolute; inset: 0; transform: rotateY(180deg); }
+        .highlight-flip-btn {
+            width: 34px; height: 34px; border-radius: 2px; border: 1px solid rgba(244, 241, 234, 0.14);
+            background: rgba(16, 16, 20, 0.85); color: #938E87; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+        }
+
+        .leaflet-container { background: #09090B !important; font-family: 'Inter', sans-serif !important; }
+        .map-vignette {
+            pointer-events: none;
+            background:
+                radial-gradient(ellipse at center, rgba(9, 9, 11, 0) 56%, rgba(9, 9, 11, 0.45) 100%),
+                linear-gradient(to bottom, rgba(9, 9, 11, 0.42) 0%, rgba(9, 9, 11, 0.14) 14%, rgba(9, 9, 11, 0) 26%, rgba(9, 9, 11, 0) 76%, rgba(9, 9, 11, 0.94) 100%);
+        }
+
+        .border-hairline { border-color: rgba(148, 163, 184, 0.14); }
+        .app-modal { transition: opacity 210ms var(--ease-metal), visibility 210ms var(--ease-metal); }
+        .app-modal.hidden-modal { opacity: 0; visibility: hidden; pointer-events: none; }
+        .app-modal:not(.hidden-modal) { opacity: 1; visibility: visible; }
+        .app-modal .modal-panel { transition: transform 240ms var(--ease-metal); }
+        .app-modal.hidden-modal .modal-panel { transform: scale(0.985) translateY(8px); }
+
+        .year-menu { opacity: 0; visibility: hidden; transform: translateY(-6px) scale(0.98); transition: opacity 190ms var(--ease-metal), transform 190ms var(--ease-metal), visibility 190ms var(--ease-metal); pointer-events: none; }
+        .year-menu.is-open { opacity: 1; visibility: visible; transform: translateY(0) scale(1); pointer-events: auto; }
+
+        .toast-banner { transition: opacity 210ms var(--ease-metal), transform 210ms var(--ease-metal); }
+        .toast-banner.is-hidden { opacity: 0; transform: translateY(10px); pointer-events: none; }
+
+        .passport-reveal { opacity: 0; transform: translateY(6px) scale(0.99); transition: opacity 260ms var(--ease-metal), transform 260ms var(--ease-metal); }
+        .passport-reveal.is-revealed { opacity: 1; transform: translateY(0) scale(1); }
+        @keyframes passportScan { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+        .passport-scan-bar { animation: passportScan 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    </style>
+</head>
+<body class="bg-obsidian-950 text-alabaster font-sans antialiased selection:text-alabaster overflow-x-hidden">
+
+    <div id="atmosphereBackdrop" class="atmosphere-backdrop" aria-hidden="true"></div>
+    <div class="graticule-layer" aria-hidden="true"></div>
+    <div class="noise-layer" aria-hidden="true"></div>
+
+    <!-- Hidden CSV Import Input for Ledger Toolbar -->
+    <input id="ledgerCsvInput" type="file" accept=".csv,text/csv" class="hidden">
+
+    <!-- Toast Notification -->
+    <div id="toastBanner" role="status" aria-live="polite" class="toast-banner is-hidden fixed bottom-6 right-6 z-[2800] max-w-md rounded-[2px] border border-velvet/60 bg-obsidian-900/95 backdrop-blur-md px-4 py-3 shadow-[0_20px_50px_rgba(0,0,0,0.75)] flex items-center gap-3">
+        <span id="toastDot" class="w-2 h-2 rounded-full bg-rosewood shrink-0"></span>
+        <p id="toastMessage" class="text-xs text-alabaster tracking-wide leading-snug"></p>
+    </div>
+
+    <!-- Top Header -->
+    <header id="mainHeader" class="fixed top-0 left-0 right-0 z-[1000] transition-all duration-300">
+        <div class="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 select-none shrink-0">
+                <div class="w-8 h-8 rounded-[2px] border border-velvet/60 bg-obsidian-900/80 backdrop-blur-sm flex items-center justify-center">
+                    <svg class="w-4 h-4 text-rosewood -rotate-45" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+                    </svg>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="font-serif text-2xl font-medium tracking-wide text-alabaster">Aero<span class="italic text-rosewood">Log</span></span>
+                    <span class="hidden md:inline-block text-[10px] uppercase tracking-[0.24em] text-taupe border-l border-white/10 pl-2.5">Flight Ledger</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                <button id="openSyncBtn" type="button" class="flex items-center gap-2 px-3 py-2 rounded-[2px] bg-obsidian-900/85 hover:bg-obsidian-800 border border-hairline hover-border-velvet text-alabaster/90 hover:text-rosewood text-xs uppercase tracking-[0.12em] backdrop-blur-md transition-colors cursor-pointer shrink-0">
+                    <span id="syncStatusDot" class="w-1.5 h-1.5 rounded-full bg-taupe shrink-0"></span>
+                    <span id="syncStatusLabel">Sync</span>
+                </button>
+                <button id="openShareBtn" type="button" class="flex items-center gap-2 px-3 py-2 rounded-[2px] bg-obsidian-900/85 hover:bg-obsidian-800 border border-hairline hover-border-velvet text-alabaster/90 hover:text-rosewood text-xs uppercase tracking-[0.16em] backdrop-blur-md transition-colors cursor-pointer shrink-0">
+                    <span class="hidden sm:inline">Share</span>
+                </button>
+                <button id="openPassportBtn" type="button" class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-[2px] bg-obsidian-900/85 hover:bg-obsidian-800 border border-hairline hover-border-velvet text-alabaster/90 hover:text-rosewood text-xs uppercase tracking-[0.16em] backdrop-blur-md transition-colors cursor-pointer shrink-0">
+                    <span>Passport</span>
+                </button>
+                <button id="openAllFlightsBtn" type="button" class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-[2px] bg-obsidian-900/85 hover:bg-obsidian-800 border border-hairline hover-border-velvet text-alabaster/90 hover:text-rosewood text-xs uppercase tracking-[0.16em] backdrop-blur-md transition-colors cursor-pointer shrink-0">
+                    <span>Ledger</span>
+                </button>
+                <button id="openModalBtn" type="button" class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-[2px] bg-gradient-to-r from-velvet to-plum hover:from-rosewood hover:to-velvet text-alabaster font-medium text-xs uppercase tracking-[0.16em] transition-all cursor-pointer shrink-0">
+                    <span>Log Flight</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Full-Width Interactive Route Map -->
+    <section class="relative z-10 w-full h-[55vh] min-h-[380px] max-h-[600px] border-b border-hairline bg-obsidian-950">
+        <div id="routeMap" class="w-full h-full z-10"></div>
+        <div id="mapFallbackOverlay" class="hidden absolute inset-0 z-[250] flex flex-col items-center justify-center bg-obsidian-950/95 text-center p-6">
+            <p class="font-serif italic text-2xl text-alabaster">Offline Graticule Mode</p>
+            <p class="text-xs font-mono text-taupe mt-1">Leaflet tiles unavailable — showing interactive flight corridors.</p>
+        </div>
+        <div class="map-vignette absolute inset-0 z-[300]"></div>
+        <div class="meta-stamp absolute top-20 left-5 sm:left-8 z-[400] px-2.5 py-1 rounded-[2px] bg-obsidian-950/75 border border-white/[0.06] backdrop-blur-sm">
+            <span>DAT: WGS84 · </span><span id="mapUtcClock" class="tabular-nums">00:00 UTC</span>
+        </div>
+        <div id="mapHoverReadout" class="hidden absolute top-20 right-5 sm:right-8 z-[400] bg-obsidian-950/92 backdrop-blur-md border border-velvet/50 rounded-[2px] px-3.5 py-2 text-[11px] font-mono tabular-nums text-alabaster pointer-events-none">
+            <div class="flex items-center gap-2 text-rosewood uppercase tracking-[0.14em] text-[10px]">
+                <span id="hoverLegLabel">YYZ — LHR</span>
+                <span id="hoverLegType" class="text-taupe">INT</span>
+            </div>
+            <div id="hoverLegMetrics" class="text-alabaster/95 mt-0.5 tabular-nums">5,517 km · 2,979 NM · ~7h 15m</div>
+        </div>
+        <div class="absolute bottom-5 left-5 sm:left-8 z-[400] flex flex-wrap items-center gap-3 bg-obsidian-900/92 backdrop-blur-md border border-hairline rounded-[2px] px-3.5 py-1.5 text-[11px] uppercase tracking-[0.15em] text-taupe">
+            <span class="flex items-center gap-2">
+                <span class="inline-flex items-center gap-0.5"><span class="w-2 h-0.5 bg-rosewood/75"></span><span class="w-2 h-0.5 bg-velvet"></span></span>
+                <span>Corridors</span>
+            </span>
+            <span class="text-white/15">|</span>
+            <button id="toggleArcModeBtn" type="button" class="text-alabaster/90 hover:text-rosewood transition-colors cursor-pointer">Mode: Great-Circle</button>
+            <span class="text-white/15">|</span>
+            <button id="toggleMapTheme" type="button" class="text-rosewood hover:text-alabaster transition-colors cursor-pointer">Light Map</button>
+        </div>
+    </section>
+
+    <!-- Summary Stats Banner (Re-entry count-up from 0) -->
+    <section id="telemetryBannerSection" class="banner-section relative z-20 band-slate border-b border-hairline fl-divider">
+        <div class="fl-watermark-wrap" aria-hidden="true">
+            <svg class="compass-spin select-none absolute -right-12 -bottom-14 w-72 h-72 text-alabaster opacity-[0.05]" viewBox="0 0 240 240" fill="none">
+                <circle cx="120" cy="120" r="102" stroke="currentColor" stroke-width="0.9"/>
+                <circle cx="120" cy="120" r="84" stroke="currentColor" stroke-width="0.6" stroke-dasharray="2 5"/>
+            </svg>
+        </div>
+        <span class="fl-tag">FL350</span>
+        <div class="relative z-10 max-w-7xl mx-auto px-5 sm:px-8 pt-8 pb-10 sm:pt-9 sm:pb-12">
+            <div class="flex items-center justify-between gap-4 mb-6 sm:mb-8">
+                <div class="hidden sm:flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.22em] text-taupe">
+                    <span class="telemetry-pulse-dot w-1.5 h-1.5 rounded-full bg-rosewood"></span>
+                    <span>Telemetry Summary</span>
+                    <span class="meta-stamp hidden md:inline">43.68°N 79.62°W · CYYZ/EGLL</span>
+                </div>
+                <div id="bannerYearDropdown" class="relative inline-block text-left ml-auto">
+                    <button id="bannerYearBtn" type="button" class="inline-flex items-center justify-between gap-3 bg-obsidian-900/95 hover:bg-obsidian-800 border border-hairline hover-border-velvet rounded-[2px] px-3.5 py-1.5 text-[11px] font-mono uppercase tracking-[0.16em] text-rosewood hover:text-alabaster transition-colors cursor-pointer min-w-[132px]">
+                        <span id="bannerYearLabel">All Time</span>
+                        <svg class="w-3 h-3 text-rosewood" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+                    </button>
+                    <div id="bannerYearMenu" role="listbox" class="year-menu absolute right-0 mt-1.5 w-44 bg-obsidian-900/98 backdrop-blur-md border border-velvet/45 rounded-[2px] py-1 z-50"></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 lg:gap-0 divide-y sm:divide-y-0 lg:divide-x divide-white/[0.07]">
+                <div class="stat-block reveal-banner-item pt-4 sm:pt-0 lg:px-8 first:pt-0 first:lg:pl-0">
+                    <p class="text-[10px] uppercase tracking-[0.22em] text-taupe mb-2">Total Journeys</p>
+                    <div class="flex items-baseline gap-2.5">
+                        <span id="statFlights" class="font-display tabular-nums text-4xl sm:text-[46px] leading-none text-alabaster">0</span>
+                        <span class="font-serif italic text-xl text-rosewood">flights</span>
+                    </div>
+                    <div class="mt-3.5 space-y-1 text-xs text-taupe tracking-wide">
+                        <p><span id="statDomestic" class="text-alabaster font-mono tabular-nums">0</span> domestic</p>
+                        <p><span id="statInternational" class="text-alabaster font-mono tabular-nums">0</span> international</p>
+                    </div>
+                </div>
+
+                <div class="stat-block reveal-banner-item pt-8 sm:pt-0 lg:px-8">
+                    <p class="text-[10px] uppercase tracking-[0.22em] text-taupe mb-2">Distance Flown</p>
+                    <div class="flex items-baseline gap-2.5">
+                        <span id="statKm" class="font-display tabular-nums text-4xl sm:text-[46px] leading-none text-alabaster">0</span>
+                        <span class="font-serif italic text-xl text-rosewood">km</span>
+                    </div>
+                    <div class="mt-3.5 space-y-1 text-xs text-taupe tracking-wide">
+                        <p><span id="statEarth" class="text-alabaster font-mono tabular-nums">0.00</span> times around the earth</p>
+                        <p><span id="statSun" class="text-alabaster font-mono tabular-nums">0.00000</span> times to the sun</p>
+                    </div>
+                </div>
+
+                <div class="stat-block reveal-banner-item pt-8 sm:pt-0 lg:px-8">
+                    <p class="text-[10px] uppercase tracking-[0.22em] text-taupe mb-2">Time Airborne</p>
+                    <div class="flex items-baseline">
+                        <span class="font-display tabular-nums text-4xl sm:text-[46px] leading-none text-alabaster flex items-baseline">
+                            <span id="statHours">0</span><span class="font-serif italic text-xl text-rosewood ml-0.5 mr-2">h</span><span id="statMins">00</span><span class="font-serif italic text-xl text-rosewood ml-0.5">m</span>
+                        </span>
+                    </div>
+                    <div class="mt-3.5 space-y-1 text-xs text-taupe tracking-wide">
+                        <p><span id="statDays" class="text-alabaster font-mono tabular-nums">0.0</span> days</p>
+                        <p><span id="statYears" class="text-alabaster font-mono tabular-nums">0.0000</span> years</p>
+                    </div>
+                </div>
+
+                <div class="stat-block reveal-banner-item pt-8 sm:pt-0 lg:px-8">
+                    <p class="text-[10px] uppercase tracking-[0.22em] text-taupe mb-2">Destinations</p>
+                    <div class="flex items-baseline gap-2.5">
+                        <span id="statAirports" class="font-display tabular-nums text-4xl sm:text-[46px] leading-none text-alabaster">0</span>
+                        <span class="font-serif italic text-xl text-rosewood">airports</span>
+                    </div>
+                    <div class="mt-3.5 space-y-1 text-xs text-taupe tracking-wide">
+                        <p><span id="statContinents" class="text-alabaster font-mono tabular-nums">0</span> continents</p>
+                        <p><span id="statCountries" class="text-alabaster font-mono tabular-nums">0</span> countries</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Main Content -->
+    <main class="relative z-10">
+        <!-- 8-Card Flight Highlights -->
+        <section id="highlightsSection" class="band-obsidian border-b border-hairline fl-divider">
+            <div class="fl-watermark-wrap" aria-hidden="true">
+                <svg class="select-none absolute -left-16 top-8 w-[420px] h-[220px] text-alabaster opacity-[0.04]" viewBox="0 0 420 220" fill="none">
+                    <path d="M18 158 C78 66, 205 32, 396 42 C345 104, 240 162, 18 158 Z" stroke="currentColor" stroke-width="0.95"/>
+                </svg>
+            </div>
+            <span class="fl-tag">FL380</span>
+            <div class="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-24 relative z-10">
+                <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-10 pb-4 border-b border-hairline">
+                    <div>
+                        <p class="text-[10px] uppercase tracking-[0.24em] text-rosewood mb-1.5">Curated Metrics</p>
+                        <h2 class="font-serif text-3xl sm:text-4xl font-normal text-alabaster tracking-wide">Flight Highlights</h2>
+                    </div>
+                    <div class="flex items-center gap-3 flex-wrap">
+                        <p class="text-xs text-taupe tracking-wide">Scroll into view to flip; scroll past to fold back.</p>
+                        <button id="resetCardOrderBtn" type="button" class="ledger-action-btn px-2.5 py-1 rounded-[2px] border border-velvet/50 hover-border-velvet text-[10px] font-mono uppercase tracking-[0.14em] text-taupe hover:text-rosewood cursor-pointer">Reset Order</button>
+                    </div>
+                </div>
+                <div id="highlightsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"></div>
+            </div>
+        </section>
+
+        <!-- Flight Activity Charts -->
+        <section id="flightActivitySection" class="activity-section band-plum-slate border-b border-hairline fl-divider">
+            <span class="fl-tag">FL410</span>
+            <div class="max-w-7xl mx-auto px-5 sm:px-8 py-20 sm:py-28 relative z-10">
+                <div class="activity-header-reveal flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12 pb-5 border-b border-hairline">
+                    <div>
+                        <p class="text-[10px] uppercase tracking-[0.24em] text-rosewood mb-1.5 flex items-center gap-2">
+                            <span class="telemetry-pulse-dot w-1.5 h-1.5 rounded-full bg-rosewood"></span>
+                            <span>Cadence & Volume</span>
+                        </p>
+                        <h2 class="font-serif text-3xl sm:text-4xl font-normal text-alabaster tracking-wide">Flight Activity</h2>
+                    </div>
+                    <div class="inline-flex rounded-[2px] border border-hairline bg-obsidian-900 p-0.5">
+                        <button type="button" data-chart-metric="flights" class="chart-metric-btn px-3 py-1.5 rounded-[2px] text-[10px] font-mono uppercase tracking-[0.16em] bg-velvet text-alabaster cursor-pointer">Flights</button>
+                        <button type="button" data-chart-metric="distance" class="chart-metric-btn px-3 py-1.5 rounded-[2px] text-[10px] font-mono uppercase tracking-[0.16em] text-taupe hover:text-alabaster cursor-pointer">Distance km</button>
+                        <button type="button" data-chart-metric="hours" class="chart-metric-btn px-3 py-1.5 rounded-[2px] text-[10px] font-mono uppercase tracking-[0.16em] text-taupe hover:text-alabaster cursor-pointer">Hours</button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
+                    <div class="activity-chart-card luxury-surface rounded-[2px] border p-7 sm:p-10 hover-border-velvet">
+                        <div class="flex items-center justify-between mb-8">
+                            <h3 id="monthlyChartTitle" class="text-[11px] font-medium uppercase tracking-[0.18em] text-alabaster/90">Monthly Distribution</h3>
+                            <span class="text-[10px] font-mono uppercase tracking-[0.15em] text-rosewood border border-velvet/45 px-2.5 py-0.5 rounded-[2px]">Jan – Dec</span>
+                        </div>
+                        <div class="relative h-64 sm:h-72 w-full"><canvas id="monthlyChart"></canvas></div>
+                    </div>
+                    <div class="activity-chart-card luxury-surface rounded-[2px] border p-7 sm:p-10 hover-border-velvet">
+                        <div class="flex items-center justify-between mb-8">
+                            <h3 id="yearlyChartTitle" class="text-[11px] font-medium uppercase tracking-[0.18em] text-alabaster/90">Annual Trajectory</h3>
+                            <span class="text-[10px] font-mono uppercase tracking-[0.15em] text-rosewood border border-velvet/45 px-2.5 py-0.5 rounded-[2px]">Year / Year</span>
+                        </div>
+                        <div class="relative h-64 sm:h-72 w-full"><canvas id="yearlyChart"></canvas></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Corridors & Recent Flights -->
+        <section id="corridorsSection" class="corridors-section band-slate fl-divider">
+            <span class="fl-tag">FL430</span>
+            <div class="max-w-7xl mx-auto px-5 sm:px-8 py-16 sm:py-24 relative z-10">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-stretch">
+                    <div class="luxury-surface rounded-[2px] border p-6 sm:p-8 hover-border-velvet flex flex-col justify-between min-w-0">
+                        <div>
+                            <div class="flex items-center justify-between pb-4 mb-5 border-b border-hairline">
+                                <div>
+                                    <p class="text-[10px] uppercase tracking-[0.22em] text-rosewood mb-1">Signature Lanes</p>
+                                    <h3 class="font-serif text-2xl font-normal text-alabaster tracking-wide">Corridor Leaderboard</h3>
+                                </div>
+                                <span class="text-[10px] font-mono uppercase tracking-[0.15em] text-taupe">Top 5</span>
+                            </div>
+                            <div id="corridorLeaderboardList" class="space-y-4"></div>
+                        </div>
+                    </div>
+                    <div class="luxury-surface rounded-[2px] border p-6 sm:p-8 hover-border-velvet flex flex-col justify-between min-w-0">
+                        <div>
+                            <div class="flex items-center justify-between pb-4 mb-5 border-b border-hairline">
+                                <div>
+                                    <p class="text-[10px] uppercase tracking-[0.22em] text-rosewood mb-1">Latest Dispatch</p>
+                                    <h3 class="font-serif text-2xl font-normal text-alabaster tracking-wide">Recent Flights</h3>
+                                </div>
+                                <button id="previewOpenLedgerBtn" type="button" class="ledger-action-btn px-2.5 py-1 rounded-[2px] text-[10px] font-mono uppercase tracking-[0.16em] text-rosewood hover:text-alabaster cursor-pointer">Open Full Ledger →</button>
+                            </div>
+                            <div id="recentFlightsPreviewList" class="space-y-2"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="relative z-10 border-t border-hairline band-obsidian py-10">
+        <div class="max-w-7xl mx-auto px-5 sm:px-8 flex flex-col gap-5 text-[11px] uppercase tracking-[0.16em] text-taupe">
+            <div class="luxury-surface rounded-[2px] border px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                    <div><span class="text-[9px] text-taupe/70 mr-2">Base</span><span class="font-mono text-alabaster">YYZ</span></div>
+                    <div><span class="text-[9px] text-taupe/70 mr-2">Est. CO₂</span><span id="profileTotalCo2" class="font-mono tabular-nums text-alabaster">0 t</span></div>
+                    <div><span class="text-[9px] text-taupe/70 mr-2">Database</span><span id="profileAirportDbCount" class="font-mono tabular-nums text-alabaster">0 airports</span></div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <button id="quickExportJsonBtn" type="button" class="ledger-action-btn px-2 py-0.5 rounded-[2px] text-rosewood hover:text-alabaster cursor-pointer">Export JSON</button>
+                </div>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <p>AeroLog · Personal Flight Ledger · Stored Locally</p>
+                <div class="flex items-center gap-5">
+                    <div id="themePickerWrap" class="relative">
+                        <button id="footerThemeBtn" type="button" class="inline-flex items-center gap-2 text-taupe hover:text-alabaster transition-colors cursor-pointer">
+                            <span id="activeThemeDot" class="w-2.5 h-2.5 rounded-full border border-white/25" style="background:#6E1E36"></span>
+                            <span>Theme</span>
+                        </button>
+                        <div id="themePopover" role="listbox" class="theme-popover absolute bottom-full right-0 mb-3 w-56 rounded-[2px] bg-obsidian-900/98 backdrop-blur-md border border-white/15 p-2 z-[2200]">
+                            <div id="themeList" class="flex flex-col divide-y divide-white/[0.06]"></div>
+                        </div>
+                    </div>
+                    <button id="resetDataBtn" type="button" class="text-taupe hover:text-rosewood transition-colors cursor-pointer">Reset Sample Data</button>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Top 5 Modal -->
+    <div id="topFiveModal" class="app-modal hidden-modal fixed inset-0 z-[2220] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="modal-panel relative w-full max-w-lg bg-obsidian-900 border border-velvet/55 rounded-[2px] overflow-hidden">
+            <div class="px-6 py-4 border-b border-hairline flex items-center justify-between bg-obsidian-950/90">
+                <div>
+                    <p class="text-[9px] font-mono uppercase tracking-[0.22em] text-rosewood">Highlight Breakdown</p>
+                    <h3 id="topFiveModalTitle" class="font-serif text-2xl font-normal text-alabaster">Top 5</h3>
+                </div>
+                <button id="closeTopFiveBtn" type="button" class="p-2 text-taupe hover:text-alabaster cursor-pointer">✕</button>
+            </div>
+            <div id="topFiveList" class="p-6 space-y-3 max-h-[65vh] overflow-y-auto"></div>
+            <div class="px-6 py-3.5 border-t border-hairline bg-obsidian-950/80 flex items-center justify-between text-[11px] font-mono text-taupe">
+                <span id="topFiveFooterNote">Computed from active ledger</span>
+                <button id="closeTopFiveFooterBtn" type="button" class="px-3.5 py-1.5 rounded-[2px] border border-velvet/55 text-alabaster cursor-pointer">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Passport Modal -->
+    <div id="passportModal" class="app-modal hidden-modal fixed inset-0 z-[2100] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+        <div class="modal-panel relative w-full max-w-md max-h-[90vh] bg-obsidian-900 border border-white/10 rounded-[2px] overflow-hidden flex flex-col">
+            <div class="px-5 py-3.5 border-b border-hairline flex items-center justify-between bg-obsidian-950/90">
+                <h3 class="font-serif text-xl text-alabaster">Flight Passport</h3>
+                <button id="closePassportBtn" type="button" class="p-2 text-taupe hover:text-alabaster cursor-pointer">✕</button>
+            </div>
+            <div class="p-4 bg-obsidian-950/60 flex items-center justify-center flex-1 min-h-0">
+                <div class="relative w-full max-h-[calc(90vh-5.5rem)] aspect-[3/4] rounded-[2px] border border-velvet/45 bg-obsidian-950 overflow-hidden flex flex-col">
+                    <div id="passportGeneratingState" class="absolute inset-0 z-30 flex flex-col items-center justify-center bg-obsidian-950 p-6 text-center">
+                        <p class="font-serif italic text-2xl text-alabaster">Generating passport...</p>
+                        <div class="w-44 h-[2px] bg-white/[0.07] mt-6 overflow-hidden rounded-full"><div class="passport-scan-bar h-full w-1/3 bg-rosewood"></div></div>
+                    </div>
+                    <div id="passportContent" class="passport-reveal relative w-full h-full flex flex-col">
+                        <div class="relative flex-1 w-full min-h-0 border-b border-hairline">
+                            <div id="passportMap" class="w-full h-full z-10"></div>
+                            <div class="map-vignette absolute inset-0 z-[300]"></div>
+                        </div>
+                        <div class="grid grid-cols-2 divide-x divide-y divide-white/[0.08] bg-obsidian-900/95 shrink-0">
+                            <div class="px-4 py-3"><span class="text-[8px] uppercase tracking-[0.18em] text-taupe">Journeys</span><div class="font-display text-xl text-alabaster"><span id="passportStatFlights">0</span> <span class="font-serif italic text-xs text-rosewood">flights</span></div></div>
+                            <div class="px-4 py-3"><span class="text-[8px] uppercase tracking-[0.18em] text-taupe">Distance</span><div class="font-display text-xl text-alabaster"><span id="passportStatKm">0</span> <span class="font-serif italic text-xs text-rosewood">km</span></div></div>
+                            <div class="px-4 py-3"><span class="text-[8px] uppercase tracking-[0.18em] text-taupe">Airborne</span><div class="font-display text-xl text-alabaster"><span id="passportStatHours">0</span><span class="font-serif italic text-xs text-rosewood">h</span> <span id="passportStatMins">00</span><span class="font-serif italic text-xs text-rosewood">m</span></div></div>
+                            <div class="px-4 py-3"><span class="text-[8px] uppercase tracking-[0.18em] text-taupe">Destinations</span><div class="font-display text-xl text-alabaster"><span id="passportStatAirports">0</span> <span class="font-serif italic text-xs text-rosewood">airports</span></div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sync / Backup Modal -->
+    <div id="syncModal" class="app-modal hidden-modal fixed inset-0 z-[2150] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="modal-panel relative w-full max-w-md bg-obsidian-900 border border-white/10 rounded-[2px] overflow-hidden">
+            <div class="px-6 py-4 border-b border-hairline flex items-center justify-between bg-obsidian-950/85">
+                <h3 class="font-serif text-2xl text-alabaster">Backup & Sync</h3>
+                <button id="closeSyncBtn" type="button" class="p-2 text-taupe hover:text-alabaster cursor-pointer">✕</button>
+            </div>
+            <div class="p-6 space-y-4 text-xs">
+                <p class="text-taupe">Export or import your AeroLog JSON backup or FlightDiary CSV spreadsheet.</p>
+                <div class="flex flex-wrap gap-2">
+                    <button id="exportJsonBtn" type="button" class="ledger-action-btn px-3 py-2 rounded-[2px] border border-velvet/55 text-alabaster uppercase tracking-[0.14em] text-[10px] cursor-pointer">Export JSON</button>
+                    <button id="syncImportCsvBtn" type="button" class="ledger-action-btn px-3 py-2 rounded-[2px] bg-velvet hover:bg-rosewood text-alabaster uppercase tracking-[0.14em] text-[10px] cursor-pointer">Import CSV</button>
+                    <label class="ledger-action-btn px-3 py-2 rounded-[2px] border border-velvet/55 text-alabaster uppercase tracking-[0.14em] text-[10px] cursor-pointer">
+                        Import JSON
+                        <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden">
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Share Modal -->
+    <div id="shareStatsModal" class="app-modal hidden-modal fixed inset-0 z-[2180] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="modal-panel relative w-full max-w-md bg-obsidian-900 border border-white/10 rounded-[2px] overflow-hidden">
+            <div class="px-6 py-4 border-b border-hairline flex items-center justify-between bg-obsidian-950/85">
+                <h3 class="font-serif text-2xl text-alabaster">Share Flight Stats</h3>
+                <button id="closeShareStatsBtn" type="button" class="p-2 text-taupe hover:text-alabaster cursor-pointer">✕</button>
+            </div>
+            <div class="p-6 space-y-4 text-xs">
+                <input id="shareLinkInput" type="text" readonly class="w-full px-3 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline font-mono text-[11px] text-alabaster">
+                <button id="copyShareLinkBtn" type="button" class="ledger-action-btn px-4 py-2 rounded-[2px] bg-velvet hover:bg-rosewood text-alabaster font-mono text-[10px] uppercase tracking-[0.16em] cursor-pointer">Copy Link</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- All Flights Ledger Modal -->
+    <div id="allFlightsModal" class="app-modal hidden-modal fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="modal-panel relative w-full max-w-6xl bg-obsidian-900 border border-velvet/55 rounded-[2px] overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="px-6 py-5 border-b border-velvet/45 flex flex-wrap items-center justify-between gap-3 bg-obsidian-950/80">
+                <div>
+                    <div class="flex items-center gap-3">
+                        <h3 class="font-serif text-2xl font-normal text-alabaster tracking-wide">Flight Ledger</h3>
+                        <span id="allFlightsCountBadge" class="text-[10px] font-mono tabular-nums uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-[2px] bg-obsidian-800 text-rosewood border border-velvet/55">0 flights</span>
+                    </div>
+                    <p class="text-[11px] text-taupe mt-0.5">Chronological archive, sorted newest first. Import FlightDiary CSVs or search routes.</p>
+                </div>
+
+                <div class="flex items-center gap-2 flex-1 sm:flex-initial justify-end flex-wrap">
+                    <button id="ledgerImportCsvBtn" type="button" class="ledger-action-btn px-3 py-2 rounded-[2px] bg-velvet hover:bg-rosewood text-alabaster text-[10px] font-mono uppercase tracking-[0.14em] cursor-pointer">
+                        Import CSV
+                    </button>
+                    <button id="ledgerClearAllBtn" type="button" class="ledger-action-btn px-3 py-2 rounded-[2px] border border-red-500/50 bg-red-950/40 hover:bg-red-900/60 text-red-200 text-[10px] font-mono uppercase tracking-[0.14em] cursor-pointer">
+                        Clear All Flights
+                    </button>
+                    <input id="flightSearchInput" type="text" placeholder="Route, airline, seat..." class="w-40 sm:w-48 px-3 py-2 rounded-[2px] bg-obsidian-950 border border-velvet/45 text-xs text-alabaster">
+                    <input id="aircraftTailSearchInput" type="text" placeholder="Aircraft / tail..." class="w-32 sm:w-36 px-3 py-2 rounded-[2px] bg-obsidian-950 border border-velvet/45 text-xs font-mono text-alabaster">
+                    <button id="closeAllFlightsBtn" type="button" class="ledger-action-btn p-2 rounded-[2px] border border-velvet/45 text-taupe hover:text-alabaster cursor-pointer" aria-label="Close Ledger">✕</button>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-auto p-3 sm:p-5">
+                <table class="w-full text-left border-collapse min-w-[940px]">
+                    <thead class="sticky top-0 z-10 bg-obsidian-950/95 backdrop-blur-md border-b border-velvet/45 text-[10px] font-medium uppercase tracking-[0.18em] text-taupe">
+                        <tr>
+                            <th class="px-6 py-4">Date</th>
+                            <th class="px-4 py-4">Flight #</th>
+                            <th class="px-4 py-4">Route</th>
+                            <th class="px-4 py-4">Dep / Arr</th>
+                            <th class="px-4 py-4">Duration</th>
+                            <th class="px-4 py-4 text-right">Distance</th>
+                            <th class="px-4 py-4">Airline / Aircraft</th>
+                            <th class="px-4 py-4">Cabin / Seat</th>
+                            <th class="px-4 py-4 text-center w-32">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="allFlightsTableBody" class="divide-y divide-velvet/20 text-sm"></tbody>
+                </table>
+                <div id="allFlightsEmpty" class="hidden py-20 text-center"><p class="font-serif italic text-xl text-taupe">No journeys match your filter or ledger is empty.</p></div>
+            </div>
+
+            <div class="px-6 py-3.5 border-t border-velvet/45 bg-obsidian-950/80 flex items-center justify-between text-[11px] uppercase tracking-[0.14em] text-taupe">
+                <span id="allFlightsFilteredNote" class="tabular-nums">Showing all logged flights</span>
+                <button id="closeAllFlightsFooterBtn" type="button" class="ledger-action-btn px-4 py-1.5 rounded-[2px] border border-velvet/55 text-alabaster cursor-pointer">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Double-Warning Clear All Confirmation Modal -->
+    <div id="clearAllWarningModal" class="app-modal hidden-modal fixed inset-0 z-[2500] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="clearWarningTitle">
+        <div class="modal-panel relative w-full max-w-md bg-obsidian-900 border border-red-500/60 rounded-[2px] overflow-hidden shadow-[0_30px_80px_rgba(0,0,0,0.92)]">
+            <div class="px-6 py-4 border-b border-red-500/35 bg-red-950/40 flex items-center justify-between">
+                <div>
+                    <p id="clearWarningStepLabel" class="text-[10px] font-mono uppercase tracking-[0.22em] text-red-300">Warning 1 of 2</p>
+                    <h3 id="clearWarningTitle" class="font-serif text-2xl text-alabaster">Clear All Flights?</h3>
+                </div>
+                <button id="closeClearWarningBtn" type="button" class="p-2 text-taupe hover:text-alabaster cursor-pointer">✕</button>
+            </div>
+            <div class="p-6 space-y-4 text-xs">
+                <p id="clearWarningBody" class="text-alabaster/90 leading-relaxed">
+                    This will permanently delete every flight from your AeroLog ledger and local storage.
+                </p>
+                <label class="flex items-start gap-3 p-3 rounded-[2px] border border-white/10 bg-obsidian-950 cursor-pointer">
+                    <input id="clearWarningCheckbox" type="checkbox" class="velvet-checkbox mt-0.5">
+                    <span id="clearWarningCheckboxLabel" class="text-taupe leading-snug">
+                        I understand this removes all flights from my ledger.
+                    </span>
+                </label>
+                <div class="flex items-center justify-end gap-2.5 pt-2">
+                    <button id="cancelClearWarningBtn" type="button" class="ledger-action-btn px-4 py-2 rounded-[2px] border border-hairline text-taupe hover:text-alabaster uppercase tracking-[0.14em] text-[10px] cursor-pointer">Cancel</button>
+                    <button id="confirmClearWarningBtn" type="button" disabled class="ledger-action-btn px-4 py-2 rounded-[2px] bg-red-700 hover:bg-red-600 disabled:opacity-40 text-alabaster font-mono uppercase tracking-[0.14em] text-[10px] cursor-pointer">
+                        Continue to Warning 2 of 2
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Boarding-Pass Drawer -->
+    <div id="boardingPassDrawer" class="boarding-drawer-backdrop is-closed fixed inset-0 z-[2250] flex justify-end bg-black/75 backdrop-blur-sm">
+        <aside class="boarding-drawer-panel relative w-full max-w-lg h-full bg-obsidian-900 border-l border-white/15 flex flex-col overflow-y-auto">
+            <div class="px-6 py-5 bg-obsidian-950 border-b border-hairline flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-2 h-2 rounded-full bg-rosewood"></span>
+                    <div>
+                        <p class="text-[9px] font-mono uppercase tracking-[0.24em] text-rosewood">Boarding Pass · Flight Dossier</p>
+                        <div class="flex items-center gap-2">
+                            <h3 id="bpTitle" class="font-serif text-2xl text-alabaster leading-tight">AC856</h3>
+                            <span id="bpUnverifiedBadge" class="hidden px-1.5 py-0.5 rounded-[2px] border border-amber-400/50 bg-amber-500/15 text-[9px] font-mono uppercase tracking-[0.14em] text-amber-300">UNVERIFIED</span>
+                        </div>
+                    </div>
+                </div>
+                <button id="closeBoardingDrawerBtn" type="button" class="p-2 text-taupe hover:text-alabaster cursor-pointer">✕</button>
+            </div>
+            <div class="p-6 space-y-6 flex-1">
+                <div class="drawer-cell-lift rounded-[2px] border border-hairline bg-obsidian-950/90 p-5">
+                    <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.2em] text-taupe mb-3">
+                        <span id="bpDate">2026-06-11</span>
+                        <span id="bpTypeBadge" class="px-2 py-0.5 rounded-[2px] border border-white/15 text-alabaster">INT</span>
+                    </div>
+                    <div class="grid grid-cols-3 items-center gap-2 text-center">
+                        <div class="text-left">
+                            <p id="bpOrigin" class="font-display text-3xl text-alabaster">LHR</p>
+                            <p id="bpOriginCity" class="text-[11px] text-taupe truncate">London</p>
+                            <p id="bpDepTime" class="font-mono text-xs text-rosewood mt-1">12:45</p>
+                        </div>
+                        <div class="flex flex-col items-center">
+                            <span id="bpDuration" class="text-[9px] font-mono text-taupe mb-1">7h 50m</span>
+                            <div class="w-full border-t border-dashed border-white/25"></div>
+                            <span id="bpDistance" class="text-[10px] font-mono text-taupe mt-1">5,708 km</span>
+                        </div>
+                        <div class="text-right">
+                            <p id="bpDest" class="font-display text-3xl text-alabaster">YYZ</p>
+                            <p id="bpDestCity" class="text-[11px] text-taupe truncate">Toronto</p>
+                            <p id="bpArrTime" class="font-mono text-xs text-rosewood mt-1">15:35</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="boarding-perf pt-5 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                    <div><p class="text-[9px] font-mono uppercase text-taupe">Carrier</p><p id="bpAirline" class="text-alabaster mt-1">—</p></div>
+                    <div><p class="text-[9px] font-mono uppercase text-taupe">Aircraft</p><p id="bpAircraft" class="font-mono text-alabaster mt-1">—</p></div>
+                    <div><p class="text-[9px] font-mono uppercase text-taupe">Tail / Reg</p><p id="bpTail" class="font-mono text-alabaster mt-1">—</p></div>
+                    <div><p class="text-[9px] font-mono uppercase text-taupe">Cabin</p><p id="bpCabin" class="text-alabaster mt-1">—</p></div>
+                    <div><p class="text-[9px] font-mono uppercase text-taupe">Seat</p><p id="bpSeat" class="font-mono text-alabaster mt-1">—</p></div>
+                    <div><p class="text-[9px] font-mono uppercase text-taupe">Est. CO₂</p><p id="bpCo2" class="font-mono text-alabaster mt-1">—</p></div>
+                </div>
+                <div class="rounded-[2px] border border-hairline bg-obsidian-950/60 p-4">
+                    <p class="text-[9px] font-mono uppercase text-taupe mb-1">Flight Notes</p>
+                    <p id="bpNotes" class="text-xs text-alabaster/90">—</p>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-hairline bg-obsidian-950 flex items-center justify-between">
+                <button id="bpDeleteBtn" type="button" class="px-4 py-2 rounded-[2px] border border-hairline text-xs uppercase text-taupe hover:text-alabaster cursor-pointer">Delete</button>
+                <button id="closeBoardingFooterBtn" type="button" class="px-5 py-2 rounded-[2px] bg-velvet text-xs uppercase text-alabaster cursor-pointer">Done</button>
+            </div>
+        </aside>
+    </div>
+
+    <!-- 3-Step Flight Wizard Modal -->
+    <div id="addFlightModal" class="app-modal hidden-modal fixed inset-0 z-[2050] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div class="modal-panel relative w-full max-w-2xl bg-obsidian-900 border border-white/10 rounded-[2px] overflow-hidden flex flex-col">
+            <div class="px-6 py-5 border-b border-hairline bg-obsidian-950/80 flex items-center justify-between">
+                <div>
+                    <p class="text-[10px] uppercase tracking-[0.2em] text-rosewood">New Entry</p>
+                    <h3 class="font-serif text-2xl text-alabaster">Log a Flight</h3>
+                </div>
+                <button id="closeModalBtn" type="button" class="p-2 text-taupe hover:text-alabaster cursor-pointer">✕</button>
+            </div>
+            <form id="addFlightForm" class="p-6 space-y-5" autocomplete="off">
+                <div id="wizardStep1" class="wizard-step grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Date</label><input type="date" id="fDate" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm"></div>
+                    <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Flight Number</label><input type="text" id="fNumber" placeholder="e.g. AC856" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono uppercase"></div>
+                </div>
+                <div id="wizardStep2" class="wizard-step hidden space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Origin (IATA / ICAO)</label><input type="text" id="fOrigin" placeholder="e.g. MLA, LHR, YYZ" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono uppercase"></div>
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Destination (IATA / ICAO)</label><input type="text" id="fDest" placeholder="e.g. JFK, GRU, DXB" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono uppercase"></div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Departure Time</label><input type="time" id="fDepTime" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono"></div>
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Arrival Time</label><input type="time" id="fArrTime" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono"></div>
+                    </div>
+                </div>
+                <div id="wizardStep3" class="wizard-step hidden space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Airline</label><input type="text" id="fAirline" placeholder="e.g. Air Canada" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm"></div>
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Aircraft</label><input type="text" id="fAircraft" placeholder="e.g. B787-9" required class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono"></div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Cabin</label><select id="fCabin" class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm"><option value="Economy">Economy</option><option value="Premium Economy">Premium Economy</option><option value="Business">Business</option><option value="First">First</option></select></div>
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Seat</label><input type="text" id="fSeat" placeholder="e.g. 4A" class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono uppercase"></div>
+                        <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Tail / Reg</label><input type="text" id="fTail" placeholder="e.g. C-FNOH" class="w-full px-3.5 py-2.5 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm font-mono uppercase"></div>
+                    </div>
+                    <div><label class="block text-[10px] uppercase tracking-[0.18em] text-taupe mb-2">Notes</label><textarea id="fNotes" rows="2" class="w-full px-3.5 py-2 rounded-[2px] bg-obsidian-950 border border-hairline text-alabaster text-sm"></textarea></div>
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+                    <button type="button" id="cancelModalBtn" class="px-4 py-2.5 rounded-[2px] border border-hairline text-xs uppercase text-taupe cursor-pointer">Cancel</button>
+                    <div class="flex items-center gap-2.5">
+                        <button type="button" id="wizardBackBtn" class="hidden px-4 py-2.5 rounded-[2px] border border-hairline text-xs uppercase text-alabaster cursor-pointer">← Back</button>
+                        <button type="button" id="wizardNextBtn" class="px-6 py-2.5 rounded-[2px] bg-velvet hover:bg-rosewood text-alabaster text-xs uppercase cursor-pointer">Next →</button>
+                        <button id="submitFlightBtn" type="submit" class="hidden px-6 py-2.5 rounded-[2px] bg-velvet hover:bg-rosewood text-alabaster text-xs uppercase cursor-pointer">Save to Ledger</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="module">
+        const CARTO_API_KEY = "cb1_5zbw_1_45b1d554ee9df35d57db75c0";
+        function getCartoRasterTileUrl(dark) {
+            return `https://{s}.basemaps.cartocdn.com/rastertiles/${dark ? "dark_all" : "light_all"}/{z}/{x}/{y}{r}.png?key=${CARTO_API_KEY}`;
+        }
+
+        const STORAGE_KEY = "aerolog_flights_v1";
+        const AIRPORT_CACHE_KEY = "aerolog_airport_lookup_cache_v1";
+        const CARD_PREFS_KEY = "aerolog_highlight_tiles_v3";
+        const THEME_STORAGE_KEY = "aerolog_theme_v1";
+
+        const LUXURY_THEMES = [
+            { id: 'bordeaux', name: 'Velvet Bordeaux', swatch: '#6E1E36', accent: '#6E1E36', bright: '#A34461', deep: '#4A182B', wine: '#3B0E1D', glowRgb: '163, 68, 97', ambientRgb: '110, 30, 54', calendarHue: '305deg', bar: 'rgba(110, 30, 54, 0.85)', fill: 'rgba(110, 30, 54, 0.24)' },
+            { id: 'emerald', name: 'Obsidian Emerald', swatch: '#1B5E4B', accent: '#1B5E4B', bright: '#3D997E', deep: '#123F32', wine: '#0C2B22', glowRgb: '61, 153, 126', ambientRgb: '27, 94, 75', calendarHue: '125deg', bar: 'rgba(27, 94, 75, 0.85)', fill: 'rgba(27, 94, 75, 0.24)' },
+            { id: 'sapphire', name: 'Midnight Sapphire', swatch: '#244A7A', accent: '#244A7A', bright: '#4E7FB8', deep: '#183254', wine: '#10223A', glowRgb: '78, 127, 184', ambientRgb: '36, 74, 122', calendarHue: '175deg', bar: 'rgba(36, 74, 122, 0.85)', fill: 'rgba(36, 74, 122, 0.24)' },
+            { id: 'amber', name: 'Smoked Amber', swatch: '#8A5A2B', accent: '#8A5A2B', bright: '#C78B4B', deep: '#5C3C1C', wine: '#3F2812', glowRgb: '199, 139, 75', ambientRgb: '138, 90, 43', calendarHue: '355deg', bar: 'rgba(138, 90, 43, 0.85)', fill: 'rgba(138, 90, 43, 0.24)' },
+            { id: 'amethyst', name: 'Noir Amethyst', swatch: '#563675', accent: '#563675', bright: '#8B62B5', deep: '#3A2350', wine: '#271738', glowRgb: '139, 98, 181', ambientRgb: '86, 54, 117', calendarHue: '235deg', bar: 'rgba(86, 54, 117, 0.85)', fill: 'rgba(86, 54, 117, 0.24)' },
+            { id: 'bronze', name: 'Burnished Bronze', swatch: '#6E5239', accent: '#6E5239', bright: '#A68362', deep: '#4A3726', wine: '#332519', glowRgb: '166, 131, 98', ambientRgb: '110, 82, 57', calendarHue: '350deg', bar: 'rgba(110, 82, 57, 0.85)', fill: 'rgba(110, 82, 57, 0.24)' },
+            { id: 'slate', name: 'Graphite Teal', swatch: '#275966', accent: '#275966', bright: '#4D93A6', deep: '#193C45', wine: '#10282E', glowRgb: '77, 147, 166', ambientRgb: '39, 89, 102', calendarHue: '155deg', bar: 'rgba(39, 89, 102, 0.85)', fill: 'rgba(39, 89, 102, 0.24)' }
+        ];
+
+        const AIRPORTS = {
+            YYZ: { icao: "CYYZ", iata: "YYZ", name: "Toronto Pearson Intl", city: "Toronto", country: "Canada", continent: "North America", lat: 43.6777, lon: -79.6248, utc: -5 },
+            YVR: { icao: "CYVR", iata: "YVR", name: "Vancouver Intl", city: "Vancouver", country: "Canada", continent: "North America", lat: 49.1947, lon: -123.1792, utc: -8 },
+            YUL: { icao: "CYUL", iata: "YUL", name: "Montréal-Trudeau Intl", city: "Montreal", country: "Canada", continent: "North America", lat: 45.4706, lon: -73.7408, utc: -5 },
+            YEG: { icao: "CYEG", iata: "YEG", name: "Edmonton Intl", city: "Edmonton", country: "Canada", continent: "North America", lat: 53.3097, lon: -113.5797, utc: -7 },
+            YYC: { icao: "CYYC", iata: "YYC", name: "Calgary Intl", city: "Calgary", country: "Canada", continent: "North America", lat: 51.1215, lon: -114.0076, utc: -7 },
+            JFK: { icao: "KJFK", iata: "JFK", name: "John F. Kennedy Intl", city: "New York", country: "United States", continent: "North America", lat: 40.6413, lon: -73.7781, utc: -5 },
+            PHX: { icao: "KPHX", iata: "PHX", name: "Phoenix Sky Harbor", city: "Phoenix", country: "United States", continent: "North America", lat: 33.4342, lon: -112.0116, utc: -7 },
+            CLT: { icao: "KCLT", iata: "CLT", name: "Charlotte Douglas Intl", city: "Charlotte", country: "United States", continent: "North America", lat: 35.2140, lon: -80.9431, utc: -5 },
+            CUN: { icao: "MMUN", iata: "CUN", name: "Cancún Intl", city: "Cancun", country: "Mexico", continent: "North America", lat: 21.0365, lon: -86.8771, utc: -5 },
+            BGI: { icao: "TBPB", iata: "BGI", name: "Grantley Adams Intl", city: "Bridgetown", country: "Barbados", continent: "North America", lat: 13.0746, lon: -59.4925, utc: -4 },
+            LHR: { icao: "EGLL", iata: "LHR", name: "London Heathrow", city: "London", country: "United Kingdom", continent: "Europe", lat: 51.4700, lon: -0.4543, utc: 0 },
+            CDG: { icao: "LFPG", iata: "CDG", name: "Paris Charles de Gaulle", city: "Paris", country: "France", continent: "Europe", lat: 49.0097, lon: 2.5479, utc: 1 },
+            AMS: { icao: "EHAM", iata: "AMS", name: "Amsterdam Schiphol", city: "Amsterdam", country: "Netherlands", continent: "Europe", lat: 52.3105, lon: 4.7683, utc: 1 },
+            FCO: { icao: "LIRF", iata: "FCO", name: "Rome Fiumicino", city: "Rome", country: "Italy", continent: "Europe", lat: 41.8003, lon: 12.2389, utc: 1 },
+            ATH: { icao: "LGAV", iata: "ATH", name: "Athens Intl", city: "Athens", country: "Greece", continent: "Europe", lat: 37.9364, lon: 23.9445, utc: 2 },
+            MAD: { icao: "LEMD", iata: "MAD", name: "Madrid Barajas", city: "Madrid", country: "Spain", continent: "Europe", lat: 40.4936, lon: -3.5668, utc: 1 },
+            GRU: { icao: "SBGR", iata: "GRU", name: "São Paulo-Guarulhos Intl", city: "Sao Paulo", country: "Brazil", continent: "South America", lat: -23.4356, lon: -46.4731, utc: -3 },
+            EZE: { icao: "SAEZ", iata: "EZE", name: "Ministro Pistarini Intl", city: "Buenos Aires", country: "Argentina", continent: "South America", lat: -34.8222, lon: -58.5358, utc: -3 },
+            SLA: { icao: "SASA", iata: "SLA", name: "Martín Miguel de Güemes Intl", city: "Salta", country: "Argentina", continent: "South America", lat: -24.8560, lon: -65.4864, utc: -3 },
+            DXB: { icao: "OMDB", iata: "DXB", name: "Dubai Intl", city: "Dubai", country: "United Arab Emirates", continent: "Asia", lat: 25.2532, lon: 55.3657, utc: 4 },
+            HND: { icao: "RJTT", iata: "HND", name: "Tokyo Haneda", city: "Tokyo", country: "Japan", continent: "Asia", lat: 35.5494, lon: 139.7798, utc: 9 },
+            NRT: { icao: "RJAA", iata: "NRT", name: "Narita Intl", city: "Tokyo", country: "Japan", continent: "Asia", lat: 35.7647, lon: 140.3864, utc: 9 },
+            ICN: { icao: "RKSI", iata: "ICN", name: "Incheon Intl", city: "Seoul", country: "South Korea", continent: "Asia", lat: 37.4602, lon: 126.4407, utc: 9 },
+            SYD: { icao: "YSSY", iata: "SYD", name: "Sydney Kingsford Smith", city: "Sydney", country: "Australia", continent: "Oceania", lat: -33.9399, lon: 151.1753, utc: 10 },
+            MLA: { icao: "LMML", iata: "MLA", name: "Malta Intl", city: "Luqa", country: "Malta", continent: "Europe", lat: 35.8575, lon: 14.4775, utc: 1 }
+        };
+
+        // Load cached online airport lookups
+        let externalAirportsCache = null;
+        try {
+            const cached = JSON.parse(localStorage.getItem(AIRPORT_CACHE_KEY) || "{}");
+            Object.entries(cached).forEach(([code, info]) => {
+                if (info && typeof info.lat === "number" && typeof info.lon === "number") {
+                    AIRPORTS[code.toUpperCase()] = info;
+                }
+            });
+        } catch (e) {}
+
+        function persistAirportCache(code, info) {
+            AIRPORTS[code] = info;
+            try {
+                const cached = JSON.parse(localStorage.getItem(AIRPORT_CACHE_KEY) || "{}");
+                cached[code] = info;
+                localStorage.setItem(AIRPORT_CACHE_KEY, JSON.stringify(cached));
+            } catch (e) {}
+        }
+
+        function inferContinent(country, lat, lon) {
+            const c = String(country || "").toLowerCase();
+            if (["canada", "united states", "mexico", "barbados", "panama", "costa rica"].includes(c)) return "North America";
+            if (["brazil", "argentina", "chile", "peru", "colombia"].includes(c)) return "South America";
+            if (["australia", "new zealand", "fiji"].includes(c)) return "Oceania";
+            if (["japan", "china", "south korea", "india", "thailand", "malaysia", "singapore", "united arab emirates"].includes(c)) return "Asia";
+            if (lat < -35) return "Antarctica";
+            if (lon > -25 && lon < 60 && lat > 34) return "Europe";
+            return "Africa";
+        }
+
+        // Fix #2: Online Airport Lookup (OpenFlights JSON dataset + Nominatim fallback)
+        async function resolveAirportOnline(code, fallbackLabel = "") {
+            const clean = String(code || "").trim().toUpperCase();
+            if (!clean) return null;
+            if (AIRPORTS[clean]) return AIRPORTS[clean];
+
+            try {
+                if (!externalAirportsCache) {
+                    const resp = await fetch("https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat", { cache: "force-cache" });
+                    if (resp.ok) {
+                        const text = await resp.text();
+                        const map = {};
+                        const lines = text.split(/\r?\n/);
+                        for (const line of lines) {
+                            if (!line) continue;
+                            const cols = parseCsvLine(line);
+                            if (cols.length < 9) continue;
+                            const iata = (cols[4] || "").replace(/^"|"$/g, "").trim().toUpperCase();
+                            const icao = (cols[5] || "").replace(/^"|"$/g, "").trim().toUpperCase();
+                            const lat = parseFloat(cols[6]);
+                            const lon = parseFloat(cols[7]);
+                            if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+                            const entry = {
+                                iata: iata && iata !== "\\N" ? iata : clean,
+                                icao: icao && icao !== "\\N" ? icao : clean,
+                                name: (cols[1] || clean).replace(/^"|"$/g, "").trim(),
+                                city: (cols[2] || clean).replace(/^"|"$/g, "").trim(),
+                                country: (cols[3] || "Unknown").replace(/^"|"$/g, "").trim(),
+                                continent: inferContinent(cols[3], lat, lon),
+                                lat,
+                                lon,
+                                utc: Number(cols[9]) || 0
+                            };
+                            if (iata && iata !== "\\N") map[iata] = entry;
+                            if (icao && icao !== "\\N") map[icao] = entry;
+                        }
+                        externalAirportsCache = map;
+                    }
+                }
+                if (externalAirportsCache && externalAirportsCache[clean]) {
+                    const found = externalAirportsCache[clean];
+                    persistAirportCache(clean, found);
+                    return found;
+                }
+            } catch (e) {}
+
+            // Fallback: Nominatim geocoding
+            try {
+                const query = encodeURIComponent(fallbackLabel || `${clean} airport`);
+                const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${query}`, {
+                    headers: { "Accept": "application/json" }
+                });
+                if (resp.ok) {
+                    const rows = await resp.json();
+                    if (Array.isArray(rows) && rows.length > 0) {
+                        const lat = parseFloat(rows[0].lat), lon = parseFloat(rows[0].lon);
+                        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+                            const parts = String(rows[0].display_name || clean).split(",").map(s => s.trim());
+                            const entry = {
+                                iata: clean,
+                                icao: clean,
+                                name: parts[0] || clean,
+                                city: parts[1] || parts[0] || clean,
+                                country: parts[parts.length - 1] || "Unknown",
+                                continent: inferContinent(parts[parts.length - 1], lat, lon),
+                                lat,
+                                lon,
+                                utc: 0
+                            };
+                            persistAirportCache(clean, entry);
+                            return entry;
+                        }
+                    }
+                }
+            } catch (e) {}
+
+            return null;
+        }
+
+        // RFC-4180 CSV Line Parser
+        function parseCsvLine(line) {
+            const out = [];
+            let cur = "";
+            let inQuotes = false;
+            for (let i = 0; i < line.length; i++) {
+                const ch = line[i];
+                if (ch === '"') {
+                    if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+                    else inQuotes = !inQuotes;
+                } else if (ch === "," && !inQuotes) {
+                    out.push(cur);
+                    cur = "";
+                } else {
+                    cur += ch;
+                }
+            }
+            out.push(cur);
+            return out;
+        }
+
+        function parseCsvText(text) {
+            const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+            if (lines.length < 2) return [];
+            const headers = parseCsvLine(lines[0]).map(h => h.trim().toLowerCase());
+            const rows = [];
+            for (let i = 1; i < lines.length; i++) {
+                const cols = parseCsvLine(lines[i]);
+                const row = {};
+                headers.forEach((h, idx) => { row[h] = (cols[idx] || "").trim(); });
+                rows.push(row);
+            }
+            return rows;
+        }
+
+        function extractAirportCodesFromString(str) {
+            const raw = String(str || "").trim();
+            // Matches "Toronto / Pearson (YYZ/CYYZ)" or "(YYZ)" or "YYZ"
+            const parenMatch = raw.match(/\(([A-Za-z0-9]{3,4})(?:\s*\/\s*([A-Za-z0-9]{3,4}))?\)/);
+            if (parenMatch) {
+                const iata = parenMatch[1].toUpperCase();
+                const icao = (parenMatch[2] || "").toUpperCase();
+                return { code: iata, icao, label: raw };
+            }
+            const bare = raw.toUpperCase().match(/\b[A-Z0-9]{3,4}\b/);
+            return { code: bare ? bare[0] : raw.toUpperCase(), icao: "", label: raw };
+        }
+
+        function parseDurationToMinutes(durStr) {
+            const s = String(durStr || "").trim();
+            const hms = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+            if (hms) {
+                const h = parseInt(hms[1], 10) || 0;
+                const m = parseInt(hms[2], 10) || 0;
+                const sec = parseInt(hms[3] || "0", 10) || 0;
+                return Math.round(h * 60 + m + sec / 60);
+            }
+            return 0;
+        }
+
+        function mapFlightClassToCabin(cls) {
+            const v = String(cls || "").trim().toLowerCase();
+            if (v.includes("first") || v === "3" || v === "f") return "First";
+            if (v.includes("business") || v === "2" || v === "j" || v === "c") return "Business";
+            if (v.includes("premium") || v === "w") return "Premium Economy";
+            return "Economy";
+        }
+
+        const DEFAULT_FLIGHTS = [
+            { id: 1, date: "2026-06-11", flightNumber: "AC856", origin: "LHR", dest: "YYZ", depTime: "12:45", arrTime: "15:35", durationMin: 470, distance: 5708, airline: "British Airways", aircraft: "B787-9", cabin: "Business", seat: "4K", tail: "G-ZBKA", notes: "Summer return." },
+            { id: 2, date: "2026-05-24", flightNumber: "LA8121", origin: "FCO", dest: "GRU", depTime: "22:15", arrTime: "06:10", durationMin: 655, distance: 9433, airline: "LATAM Airlines", aircraft: "B787-9", cabin: "Business", seat: "2A", tail: "PT-MUA", notes: "South Atlantic crossing." },
+            { id: 3, date: "2026-04-18", flightNumber: "AC412", origin: "YYZ", dest: "YUL", depTime: "09:00", arrTime: "10:15", durationMin: 75, distance: 508, airline: "Air Canada", aircraft: "A220-300", cabin: "Economy", seat: "12A", tail: "C-GROV", notes: "Morning hop." },
+            { id: 4, date: "2025-12-22", flightNumber: "AC942", origin: "YYZ", dest: "CUN", depTime: "07:45", arrTime: "11:40", durationMin: 235, distance: 2450, airline: "Air Canada", aircraft: "A321neo", cabin: "Economy", seat: "8A", tail: "C-GITY", notes: "Winter escape." },
+            { id: 5, date: "2025-07-19", flightNumber: "JL009", origin: "YVR", dest: "HND", depTime: "14:40", arrTime: "17:15", durationMin: 635, distance: 7554, airline: "Japan Airlines", aircraft: "A350-1000", cabin: "Business", seat: "6K", tail: "JA01WJ", notes: "Pacific crossing." }
+        ];
+
+        function haversineKm(lat1, lon1, lat2, lon2) {
+            if ([lat1, lon1, lat2, lon2].some(v => typeof v !== "number" || !Number.isFinite(v))) return 0;
+            const R = 6371, toRad = d => (d * Math.PI) / 180;
+            const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+            return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+        }
+
+        function estimateCo2Kg(distanceKm, cabin = "Economy") {
+            const factorMap = { Economy: 0.115, "Premium Economy": 0.184, Business: 0.333, First: 0.46 };
+            return Math.round((distanceKm || 0) * (factorMap[cabin] || 0.115));
+        }
+
+        function formatDuration(mins) {
+            const safe = Math.max(0, Math.round(mins || 0));
+            return `${Math.floor(safe / 60)}h ${String(safe % 60).padStart(2, "0")}m`;
+        }
+
+        function normalizeFlight(raw) {
+            const origin = String(raw.origin || "").trim().toUpperCase();
+            const dest = String(raw.dest || "").trim().toUpperCase();
+            const origData = AIRPORTS[origin], destData = AIRPORTS[dest];
+            const hasCoords = Boolean(origData && destData && typeof origData.lat === "number" && typeof destData.lat === "number");
+            const distance = hasCoords ? haversineKm(origData.lat, origData.lon, destData.lat, destData.lon) : 0;
+            const cabin = raw.cabin || "Economy";
+            return {
+                id: raw.id || Date.now() + Math.random(),
+                date: raw.date || "2026-01-01",
+                flightNumber: (raw.flightNumber || "UNKNOWN").toUpperCase(),
+                origin, dest,
+                depTime: raw.depTime || "--:--",
+                arrTime: raw.arrTime || "--:--",
+                durationMin: Number(raw.durationMin) || Math.max(25, Math.round((distance / 800) * 60 + 25)),
+                distance,
+                airline: raw.airline || "Unknown",
+                aircraft: raw.aircraft || "Unknown",
+                cabin,
+                seat: (raw.seat || "").toUpperCase(),
+                tail: (raw.tail || "").toUpperCase(),
+                notes: raw.notes || "",
+                isDomestic: Boolean(origData && destData && origData.country === destData.country),
+                co2Kg: estimateCo2Kg(distance, cabin)
+            };
+        }
+
+        function loadLocalFlights() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw === null) return DEFAULT_FLIGHTS.map(normalizeFlight);
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed.map(normalizeFlight) : [];
+            } catch (e) { return DEFAULT_FLIGHTS.map(normalizeFlight); }
+        }
+
+        let flights = loadLocalFlights();
+        function saveLocalFlights() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(flights)); } catch (e) {} }
+
+        function showToast(msg, tone = "velvet") {
+            const banner = document.getElementById("toastBanner"), text = document.getElementById("toastMessage"), dot = document.getElementById("toastDot");
+            if (!banner || !text) return;
+            text.textContent = msg;
+            if (dot) dot.style.background = tone === "sage" ? "#7D9B8A" : tone === "wine" ? "#F87171" : "var(--theme-accent-bright)";
+            banner.classList.remove("is-hidden");
+            clearTimeout(showToast._timer);
+            showToast._timer = setTimeout(() => banner.classList.add("is-hidden"), 3600);
+        }
+
+        function computeStats(list) {
+            const totalFlights = list.length;
+            let domesticCount = 0, internationalCount = 0, totalKm = 0, totalDurationMin = 0, totalCo2Kg = 0;
+            const airportsSet = new Set(), countriesSet = new Set(), continentsSet = new Set();
+            list.forEach(f => {
+                if (f.isDomestic) domesticCount++; else internationalCount++;
+                totalKm += f.distance || 0;
+                totalDurationMin += f.durationMin || 0;
+                totalCo2Kg += f.co2Kg || 0;
+                [f.origin, f.dest].forEach(code => {
+                    if (!code) return;
+                    airportsSet.add(code);
+                    const ap = AIRPORTS[code];
+                    if (ap) { countriesSet.add(ap.country); continentsSet.add(ap.continent); }
+                });
+            });
+            return { totalFlights, domesticCount, internationalCount, totalKm, totalDurationMin, totalCo2Kg, uniqueAirports: airportsSet.size, uniqueCountries: countriesSet.size, uniqueContinents: continentsSet.size };
+        }
+
+        // Fix #6: Stats Banner Count-Up From Zero on Every Re-Entry
+        let selectedBannerYear = "all";
+        let bannerCountUpRaf = null;
+        let bannerIsInView = false;
+
+        function setBannerTargets(s) {
+            document.getElementById("statFlights").textContent = s.totalFlights.toLocaleString();
+            document.getElementById("statDomestic").textContent = s.domesticCount.toLocaleString();
+            document.getElementById("statInternational").textContent = s.internationalCount.toLocaleString();
+            document.getElementById("statKm").textContent = s.totalKm.toLocaleString();
+            document.getElementById("statEarth").textContent = (s.totalKm / 40075).toFixed(2);
+            document.getElementById("statSun").textContent = (s.totalKm / 149597870).toFixed(5);
+            document.getElementById("statHours").textContent = Math.floor(s.totalDurationMin / 60).toLocaleString();
+            document.getElementById("statMins").textContent = String(Math.round(s.totalDurationMin % 60)).padStart(2, "0");
+            document.getElementById("statDays").textContent = (s.totalDurationMin / 1440).toFixed(1);
+            document.getElementById("statYears").textContent = (s.totalDurationMin / 525600).toFixed(4);
+            document.getElementById("statAirports").textContent = s.uniqueAirports.toLocaleString();
+            document.getElementById("statContinents").textContent = s.uniqueContinents.toLocaleString();
+            document.getElementById("statCountries").textContent = s.uniqueCountries.toLocaleString();
+        }
+
+        function resetBannerToZero() {
+            if (bannerCountUpRaf) { cancelAnimationFrame(bannerCountUpRaf); bannerCountUpRaf = null; }
+            setBannerTargets({
+                totalFlights: 0, domesticCount: 0, internationalCount: 0,
+                totalKm: 0, totalDurationMin: 0, totalCo2Kg: 0,
+                uniqueAirports: 0, uniqueContinents: 0, uniqueCountries: 0
+            });
+        }
+
+        function animateStatsBannerFromZero() {
+            if (bannerCountUpRaf) cancelAnimationFrame(bannerCountUpRaf);
+            const list = selectedBannerYear === "all" ? flights : flights.filter(f => (f.date || "").startsWith(selectedBannerYear));
+            const target = computeStats(list);
+            const duration = 750;
+            const start = performance.now();
+
+            const step = (now) => {
+                const t = Math.min(1, (now - start) / duration);
+                const ease = 1 - Math.pow(1 - t, 3);
+                setBannerTargets({
+                    totalFlights: Math.round(target.totalFlights * ease),
+                    domesticCount: Math.round(target.domesticCount * ease),
+                    internationalCount: Math.round(target.internationalCount * ease),
+                    totalKm: Math.round(target.totalKm * ease),
+                    totalDurationMin: target.totalDurationMin * ease,
+                    totalCo2Kg: target.totalCo2Kg * ease,
+                    uniqueAirports: Math.round(target.uniqueAirports * ease),
+                    uniqueContinents: Math.round(target.uniqueContinents * ease),
+                    uniqueCountries: Math.round(target.uniqueCountries * ease)
+                });
+                if (t < 1 && bannerIsInView) {
+                    bannerCountUpRaf = requestAnimationFrame(step);
+                } else if (bannerIsInView) {
+                    setBannerTargets(target);
+                }
+            };
+            bannerCountUpRaf = requestAnimationFrame(step);
+        }
+
+        function populateBannerYearFilter() {
+            const menu = document.getElementById("bannerYearMenu"), label = document.getElementById("bannerYearLabel");
+            if (!menu) return;
+            const years = Array.from(new Set(flights.map(f => (f.date || "").slice(0, 4)).filter(y => /^\d{4}$/.test(y)))).sort((a, b) => b.localeCompare(a));
+            if (label) label.textContent = selectedBannerYear === "all" ? "All Time" : selectedBannerYear;
+            const options = [{ value: "all", text: "All Time" }, ...years.map(y => ({ value: y, text: y }))];
+            menu.innerHTML = options.map(opt => `<button type="button" role="option" data-year="${opt.value}" class="w-full px-3.5 py-2 text-left text-[11px] font-mono uppercase tracking-[0.16em] text-taupe hover:bg-white/[0.05] hover:text-rosewood cursor-pointer">${opt.text}</button>`).join("");
+            menu.querySelectorAll("[data-year]").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    selectedBannerYear = btn.dataset.year;
+                    menu.classList.remove("is-open");
+                    populateBannerYearFilter();
+                    animateStatsBannerFromZero();
+                });
+            });
+        }
+
+        function renderStatsBanner() {
+            const all = computeStats(flights);
+            document.getElementById("profileTotalCo2").textContent = `${(all.totalCo2Kg / 1000).toFixed(2)} t`;
+            document.getElementById("profileAirportDbCount").textContent = `${Object.keys(AIRPORTS).length} airports`;
+            if (bannerIsInView) animateStatsBannerFromZero();
+            else resetBannerToZero();
+        }
+
+        // Highlights
+        const DEFAULT_HIGHLIGHT_ORDER = ["topAirport", "topAirline", "topAircraft", "topRoute", "topCountry", "longestFlight", "allianceMix", "co2Footprint"];
+        let highlightOrder = [...DEFAULT_HIGHLIGHT_ORDER];
+        let draggedHighlightKey = null;
+        let currentHighlightMetrics = {};
+        let highlightObserver = null;
+        const manualFlipOverride = new Map();
+
+        function buildHighlightMetrics(list) {
+            const airportMap = new Map(), airlineMap = new Map(), aircraftMap = new Map(), routeMap = new Map(), countryMap = new Map();
+            let totalCo2Kg = 0;
+            list.forEach(f => {
+                const oAp = AIRPORTS[f.origin], dAp = AIRPORTS[f.dest];
+                [f.origin, f.dest].forEach(code => {
+                    if (!code) return;
+                    const ap = AIRPORTS[code];
+                    const cur = airportMap.get(code) || { key: code, label: code, subLabel: ap?.city || code, count: 0, km: 0 };
+                    cur.count += 1; cur.km += f.distance || 0; airportMap.set(code, cur);
+                });
+                if (f.airline && f.airline !== "Unknown") {
+                    const cur = airlineMap.get(f.airline) || { key: f.airline, label: f.airline, subLabel: "Carrier", count: 0, km: 0 };
+                    cur.count += 1; cur.km += f.distance || 0; airlineMap.set(f.airline, cur);
+                }
+                if (f.aircraft && f.aircraft !== "Unknown") {
+                    const cur = aircraftMap.get(f.aircraft) || { key: f.aircraft, label: f.aircraft, subLabel: "Airframe", count: 0, km: 0 };
+                    cur.count += 1; cur.km += f.distance || 0; aircraftMap.set(f.aircraft, cur);
+                }
+                const rKey = [f.origin, f.dest].sort().join(" → ");
+                const rCur = routeMap.get(rKey) || { key: rKey, label: rKey, subLabel: "Corridor", count: 0, km: 0 };
+                rCur.count += 1; rCur.km += f.distance || 0; routeMap.set(rKey, rCur);
+                [oAp?.country, dAp?.country].forEach(c => {
+                    if (!c) return;
+                    const cCur = countryMap.get(c) || { key: c, label: c, subLabel: "Country", count: 0 };
+                    cCur.count += 1; countryMap.set(c, cCur);
+                });
+                totalCo2Kg += f.co2Kg || 0;
+            });
+            const sortMap = m => Array.from(m.values()).sort((a, b) => b.count - a.count || b.km - a.km);
+            const topAirports = sortMap(airportMap), topAirlines = sortMap(airlineMap), topAircraft = sortMap(aircraftMap), topRoutes = sortMap(routeMap), topCountries = sortMap(countryMap);
+            const longestSorted = [...list].sort((a, b) => (b.distance || 0) - (a.distance || 0));
+            const longestTop = longestSorted[0];
+            return {
+                topAirport: { title: "TOP AIRPORT", unit: "visits", value: topAirports[0]?.count ?? 0, winner: topAirports[0]?.label || "—", meta: topAirports[0]?.subLabel || "Hub", items: topAirports.slice(0, 5).map(i => ({ label: i.label, subLabel: i.subLabel, metricText: `${i.count} visits` })) },
+                topAirline: { title: "TOP AIRLINE", unit: "flights", value: topAirlines[0]?.count ?? 0, winner: topAirlines[0]?.label || "—", meta: "Carrier", items: topAirlines.slice(0, 5).map(i => ({ label: i.label, subLabel: i.subLabel, metricText: `${i.count} flights` })) },
+                topAircraft: { title: "TOP AIRCRAFT", unit: "legs", value: topAircraft[0]?.count ?? 0, winner: topAircraft[0]?.label || "—", meta: "Airframe", items: topAircraft.slice(0, 5).map(i => ({ label: i.label, subLabel: i.subLabel, metricText: `${i.count} legs` })) },
+                topRoute: { title: "TOP ROUTE", unit: "runs", value: topRoutes[0]?.count ?? 0, winner: topRoutes[0]?.label || "—", meta: "Corridor", items: topRoutes.slice(0, 5).map(i => ({ label: i.label, subLabel: i.subLabel, metricText: `${i.count} runs` })) },
+                topCountry: { title: "TOP COUNTRY", unit: "visits", value: topCountries[0]?.count ?? 0, winner: topCountries[0]?.label || "—", meta: "Nation", items: topCountries.slice(0, 5).map(i => ({ label: i.label, subLabel: i.subLabel, metricText: `${i.count} visits` })) },
+                longestFlight: { title: "LONGEST FLIGHT", unit: "km", value: (longestTop?.distance ?? 0).toLocaleString(), winner: longestTop ? `${longestTop.origin} → ${longestTop.dest}` : "—", meta: longestTop?.flightNumber || "—", flightId: longestTop?.id ?? null, items: longestSorted.slice(0, 5).map(f => ({ label: `${f.origin} → ${f.dest}`, subLabel: f.flightNumber, metricText: `${(f.distance || 0).toLocaleString()} km` })) },
+                allianceMix: { title: "CORRIDORS", unit: "lanes", value: topRoutes.length, winner: topRoutes[0]?.label || "—", meta: "Unique pairs", items: topRoutes.slice(0, 5).map(i => ({ label: i.label, subLabel: `${i.km.toLocaleString()} km`, metricText: `${i.count}×` })) },
+                co2Footprint: { title: "CO2 FOOTPRINT", unit: "t", value: (totalCo2Kg / 1000).toFixed(2), winner: `${(totalCo2Kg / 1000).toFixed(2)} t CO₂`, meta: "Estimated total", items: [...list].sort((a, b) => (b.co2Kg || 0) - (a.co2Kg || 0)).slice(0, 5).map(f => ({ label: `${f.origin} → ${f.dest}`, subLabel: f.flightNumber, metricText: `${((f.co2Kg || 0) / 1000).toFixed(2)} t` })) }
+            };
+        }
+
+        function renderHighlights() {
+            const grid = document.getElementById("highlightsGrid");
+            if (!grid) return;
+            currentHighlightMetrics = buildHighlightMetrics(flights);
+            grid.innerHTML = highlightOrder.map(key => {
+                const m = currentHighlightMetrics[key];
+                const flipped = manualFlipOverride.get(key) === true ? "is-flipped" : "";
+                return `
+                    <article data-highlight-key="${key}" draggable="true" class="highlight-tile-outer ${flipped}">
+                        <div class="highlight-tile-inner">
+                            <div class="highlight-face">
+                                <div class="flex items-start justify-between"><p class="text-[11px] font-mono uppercase tracking-[0.22em] text-taupe">${m.title}</p><button type="button" data-flip-key="${key}" class="highlight-flip-btn">↻</button></div>
+                                <div class="my-auto py-6 text-center"><p class="font-serif text-3xl text-alabaster/90">${m.title}</p><p class="font-mono text-[10px] uppercase tracking-[0.22em] text-rosewood/80 mt-2">Scroll to reveal</p></div>
+                                <div class="pt-3 border-t border-white/[0.08] flex justify-between text-[10px] font-mono text-taupe"><span>LOCKED</span><button type="button" data-flip-key="${key}" class="text-rosewood cursor-pointer">FLIP →</button></div>
+                            </div>
+                            <div class="highlight-face highlight-face-back">
+                                <div class="flex items-start justify-between"><p class="text-[11px] font-mono uppercase tracking-[0.22em] text-taupe">${m.title}</p><button type="button" data-flip-key="${key}" class="highlight-flip-btn">↻</button></div>
+                                <div class="my-auto space-y-2">
+                                    <div class="flex items-baseline gap-2"><span class="font-serif text-4xl text-alabaster tabular-nums">${m.value}</span><span class="font-serif italic text-xl text-rosewood">${m.unit}</span></div>
+                                    <p class="font-serif text-2xl text-alabaster/95 truncate">${m.winner}</p>
+                                    <p class="font-mono text-[11px] text-taupe truncate">${m.meta}</p>
+                                </div>
+                                <div class="pt-3 border-t border-white/[0.08] flex justify-between text-[10px] font-mono">
+                                    <span class="text-taupe">TOP 5</span>
+                                    <button type="button" data-action-key="${key}" class="text-rosewood hover:text-alabaster cursor-pointer">VIEW TOP 5 →</button>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join("");
+
+            grid.querySelectorAll("[data-flip-key]").forEach(btn => btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const key = btn.dataset.flipKey;
+                const tile = grid.querySelector(`[data-highlight-key="${key}"]`);
+                const next = !tile.classList.contains("is-flipped");
+                manualFlipOverride.set(key, next);
+                tile.classList.toggle("is-flipped", next);
+            }));
+            grid.querySelectorAll("[data-action-key]").forEach(btn => btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                openTopFiveModal(btn.dataset.actionKey);
+            }));
+            if (highlightObserver) highlightObserver.disconnect();
+            highlightObserver = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    const key = entry.target.dataset.highlightKey;
+                    if (manualFlipOverride.has(key)) return;
+                    entry.target.classList.toggle("is-flipped", entry.isIntersecting);
+                });
+            }, { threshold: 0.35 });
+            grid.querySelectorAll(".highlight-tile-outer").forEach(tile => highlightObserver.observe(tile));
+        }
+
+        function openTopFiveModal(metricKey) {
+            const m = currentHighlightMetrics[metricKey];
+            if (!m) return;
+            document.getElementById("topFiveModalTitle").textContent = m.title;
+            document.getElementById("topFiveList").innerHTML = m.items.map((item, idx) => `
+                <div class="flex items-center justify-between px-4 py-3 rounded-[2px] border border-velvet/45 bg-obsidian-950">
+                    <div><span class="font-mono text-xs text-rosewood mr-2">#${idx + 1}</span><span class="font-mono text-sm text-alabaster">${item.label}</span><p class="text-[11px] text-taupe">${item.subLabel || ""}</p></div>
+                    <span class="font-mono text-xs text-rosewood">${item.metricText}</span>
+                </div>
+            `).join("");
+            document.getElementById("topFiveModal")?.classList.remove("hidden-modal");
+        }
+
+        // Charts
+        let monthlyChartInstance = null, yearlyChartInstance = null, activeChartMetric = "flights";
+        function getCssVar(name, fallback) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; }
+
+        function renderCharts() {
+            const mCtx = document.getElementById("monthlyChart")?.getContext("2d"), yCtx = document.getElementById("yearlyChart")?.getContext("2d");
+            if (!mCtx || !yCtx) return;
+            const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], mVals = new Array(12).fill(0), yMap = new Map();
+            flights.forEach(f => {
+                const mIdx = parseInt((f.date || "").slice(5, 7), 10) - 1, yr = (f.date || "").slice(0, 4);
+                const val = activeChartMetric === "distance" ? (f.distance || 0) : activeChartMetric === "hours" ? (f.durationMin || 0) / 60 : 1;
+                if (mIdx >= 0 && mIdx < 12) mVals[mIdx] += val;
+                if (/^\d{4}$/.test(yr)) yMap.set(yr, (yMap.get(yr) || 0) + val);
+            });
+            const years = Array.from(yMap.keys()).sort();
+            const barColor = getCssVar("--theme-chart-bar", "rgba(110, 30, 54, 0.85)"), bright = getCssVar("--theme-accent-bright", "#A34461"), fill = getCssVar("--theme-chart-fill", "rgba(110, 30, 54, 0.24)");
+            const opts = { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false }, ticks: { color: "#938E87" } }, y: { beginAtZero: true, grid: { color: "rgba(255,255,255,0.05)" }, ticks: { color: "#938E87" } } } };
+            if (monthlyChartInstance) monthlyChartInstance.destroy();
+            monthlyChartInstance = new Chart(mCtx, { type: "bar", data: { labels: months, datasets: [{ data: mVals.map(v => Number(v.toFixed(1))), backgroundColor: barColor, hoverBackgroundColor: bright, borderRadius: 2 }] }, options: opts });
+            if (yearlyChartInstance) yearlyChartInstance.destroy();
+            yearlyChartInstance = new Chart(yCtx, { type: "line", data: { labels: years.length ? years : ["2026"], datasets: [{ data: years.length ? years.map(y => Number(yMap.get(y).toFixed(1))) : [0], borderColor: bright, backgroundColor: fill, borderWidth: 2, fill: true, tension: 0.32 }] }, options: opts });
+        }
+
+        // Corridors & Recent Flights (Fix #3: UNVERIFIED badge when distance === 0)
+        function renderCorridorsAndRecent() {
+            const cList = document.getElementById("corridorLeaderboardList"), rList = document.getElementById("recentFlightsPreviewList");
+            if (cList) {
+                const map = new Map();
+                flights.forEach(f => { const k = [f.origin, f.dest].sort().join(" — "), cur = map.get(k) || { k, count: 0, km: 0 }; cur.count += 1; cur.km += f.distance || 0; map.set(k, cur); });
+                const top = Array.from(map.values()).sort((a, b) => b.km - a.km).slice(0, 5), maxKm = top[0]?.km || 1;
+                cList.innerHTML = top.length ? top.map((c, idx) => {
+                    const pct = Math.max(12, Math.round((c.km / maxKm) * 100));
+                    return `<div class="corridor-row-anim space-y-1.5"><div class="flex justify-between text-xs"><span class="font-mono text-alabaster"><span class="text-rosewood mr-2">0${idx + 1}</span>${c.k}</span><span class="font-mono text-taupe">${c.km.toLocaleString()} km · ${c.count}×</span></div><div class="h-1.5 w-full bg-obsidian-950 rounded-[1px] overflow-hidden"><div class="corridor-bar-fill h-full theme-corridor-bar" style="width:${pct}%"></div></div></div>`;
+                }).join("") : `<p class="text-xs text-taupe italic">No corridors logged yet.</p>`;
+            }
+            if (rList) {
+                const sorted = [...flights].sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 5);
+                rList.innerHTML = sorted.length ? sorted.map(f => {
+                    const unverified = (f.distance || 0) === 0;
+                    return `<button type="button" data-open-bp="${f.id}" class="recent-flight-row-anim w-full text-left px-4 py-3 rounded-[2px] border border-transparent hover:border-velvet/45 bg-obsidian-950/60 flex items-center justify-between gap-3 cursor-pointer"><div class="flex items-center gap-3 min-w-0"><span class="font-mono text-[11px] text-taupe shrink-0">${f.date}</span><span class="font-mono text-sm text-alabaster">${f.origin} → ${f.dest}</span>${unverified ? `<span class="px-1.5 py-0.5 rounded-[2px] border border-amber-400/50 bg-amber-500/15 text-[9px] font-mono uppercase text-amber-300 shrink-0">UNVERIFIED</span>` : ""}<span class="hidden sm:inline text-xs text-taupe truncate">${f.airline}</span></div><span class="font-mono text-xs text-taupe shrink-0">${(f.distance || 0).toLocaleString()} km</span></button>`;
+                }).join("") : `<p class="text-xs text-taupe italic">No recent flights.</p>`;
+                rList.querySelectorAll("[data-open-bp]").forEach(btn => btn.addEventListener("click", () => openBoardingDrawer(Number(btn.dataset.openBp))));
+            }
+        }
+
+        // Maps
+        let routeMap = null, routeLayerGroup = null, markerLayerGroup = null, mainTileLayer = null, isDarkMap = true, arcMode = "great-circle";
+        let passportMap = null, passportRouteGroup = null, passportMarkerGroup = null, passportTileLayer = null;
+
+        function createTileLayer(dark) {
+            const layer = L.tileLayer(getCartoRasterTileUrl(dark), { attribution: "&copy; CARTO", subdomains: "abcd", maxZoom: 18 });
+            layer.on("tileerror", () => document.getElementById("mapFallbackOverlay")?.classList.remove("hidden"));
+            return layer;
+        }
+
+        function buildGreatCirclePoints(lat1, lon1, lat2, lon2, segments = 48) {
+            const toRad = d => (d * Math.PI) / 180, toDeg = r => (r * 180) / Math.PI;
+            const φ1 = toRad(lat1), λ1 = toRad(lon1), φ2 = toRad(lat2), λ2 = toRad(lon2);
+            const delta = 2 * Math.asin(Math.sqrt(Math.sin((φ2 - φ1) / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin((λ2 - λ1) / 2) ** 2));
+            if (delta < 1e-6) return [[lat1, lon1], [lat2, lon2]];
+            const pts = [];
+            for (let i = 0; i <= segments; i++) {
+                const f = i / segments, A = Math.sin((1 - f) * delta) / Math.sin(delta), B = Math.sin(f * delta) / Math.sin(delta);
+                const x = A * Math.cos(φ1) * Math.cos(λ1) + B * Math.cos(φ2) * Math.cos(λ2), y = A * Math.cos(φ1) * Math.sin(λ1) + B * Math.cos(φ2) * Math.sin(λ2), z = A * Math.sin(φ1) + B * Math.sin(φ2);
+                pts.push([toDeg(Math.atan2(z, Math.sqrt(x * x + y * y))), toDeg(Math.atan2(y, x))]);
+            }
+            return pts;
+        }
+
+        function populateMapLayers(routeGroup, markerGroup, interactive = true) {
+            routeGroup.clearLayers(); markerGroup.clearLayers();
+            const used = new Set(), bounds = [], bright = getCssVar("--theme-accent-bright", "#A34461");
+            flights.forEach(f => {
+                const o = AIRPORTS[f.origin], d = AIRPORTS[f.dest];
+                if (!o || !d) return;
+                used.add(f.origin); used.add(f.dest);
+                bounds.push([o.lat, o.lon], [d.lat, d.lon]);
+                const pts = arcMode === "great-circle" ? buildGreatCirclePoints(o.lat, o.lon, d.lat, d.lon) : [[o.lat, o.lon], [d.lat, d.lon]];
+                const color = arcMode === "dom-int" ? (f.isDomestic ? "#7D9B8A" : bright) : bright;
+                L.polyline(pts, { color, weight: 7, opacity: 0.16, interactive: false }).addTo(routeGroup);
+                const line = L.polyline(pts, { color, weight: 1.75, opacity: 0.9 }).addTo(routeGroup);
+                if (interactive) {
+                    line.on("mouseover", () => {
+                        const readout = document.getElementById("mapHoverReadout");
+                        if (readout) {
+                            document.getElementById("hoverLegLabel").textContent = `${f.origin} — ${f.dest}`;
+                            document.getElementById("hoverLegType").textContent = f.isDomestic ? "DOM" : "INT";
+                            document.getElementById("hoverLegMetrics").textContent = `${(f.distance || 0).toLocaleString()} km · ~${formatDuration(f.durationMin)}`;
+                            readout.classList.remove("hidden");
+                        }
+                    });
+                    line.on("mouseout", () => document.getElementById("mapHoverReadout")?.classList.add("hidden"));
+                    line.on("click", () => openBoardingDrawer(f.id));
+                }
+            });
+            used.forEach(code => {
+                const ap = AIRPORTS[code]; if (!ap) return;
+                const icon = L.divIcon({ className: "", html: `<div class="airport-dot" style="width:7px;height:7px;"></div>`, iconSize: [7, 7], iconAnchor: [3.5, 3.5] });
+                const marker = L.marker([ap.lat, ap.lon], { icon, interactive });
+                if (interactive) marker.bindTooltip(`${code} · ${ap.city}`);
+                marker.addTo(markerGroup);
+            });
+            return bounds;
+        }
+
+        function initMainMap() {
+            if (typeof L === "undefined") { document.getElementById("mapFallbackOverlay")?.classList.remove("hidden"); return; }
+            const el = document.getElementById("routeMap"); if (!el || routeMap) return;
+            routeMap = L.map(el, { center: [28, -25], zoom: 2, minZoom: 2, maxZoom: 10 });
+            mainTileLayer = createTileLayer(true).addTo(routeMap);
+            routeLayerGroup = L.layerGroup().addTo(routeMap); markerLayerGroup = L.layerGroup().addTo(routeMap);
+            renderMap(true);
+            document.getElementById("toggleMapTheme")?.addEventListener("click", () => {
+                isDarkMap = !isDarkMap;
+                if (mainTileLayer) routeMap.removeLayer(mainTileLayer);
+                mainTileLayer = createTileLayer(isDarkMap).addTo(routeMap); mainTileLayer.bringToBack();
+                document.getElementById("toggleMapTheme").textContent = isDarkMap ? "Light Map" : "Dark Map";
+                syncPassportTileLayer();
+            });
+            document.getElementById("toggleArcModeBtn")?.addEventListener("click", () => {
+                arcMode = arcMode === "great-circle" ? "dom-int" : "great-circle";
+                document.getElementById("toggleArcModeBtn").textContent = arcMode === "great-circle" ? "Mode: Great-Circle" : "Mode: Dom/Int";
+                renderMap(false);
+            });
+        }
+
+        function renderMap(fitBounds = false) {
+            if (!routeMap || !routeLayerGroup || !markerLayerGroup) return;
+            const bounds = populateMapLayers(routeLayerGroup, markerLayerGroup, true);
+            if (fitBounds && bounds.length > 1) routeMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 4 });
+        }
+
+        function syncPassportTileLayer() {
+            if (!passportMap) return;
+            if (passportTileLayer) passportMap.removeLayer(passportTileLayer);
+            passportTileLayer = createTileLayer(isDarkMap).addTo(passportMap); passportTileLayer.bringToBack();
+        }
+
+        // Boarding Drawer (Fix #3: UNVERIFIED badge)
+        let activeBoardingFlightId = null;
+        function openBoardingDrawer(id) {
+            const f = flights.find(x => x.id === id); if (!f) return;
+            activeBoardingFlightId = f.id;
+            const orig = AIRPORTS[f.origin] || {}, dest = AIRPORTS[f.dest] || {};
+            document.getElementById("bpTitle").textContent = f.flightNumber;
+            document.getElementById("bpUnverifiedBadge")?.classList.toggle("hidden", (f.distance || 0) !== 0);
+            document.getElementById("bpDate").textContent = f.date;
+            document.getElementById("bpTypeBadge").textContent = f.isDomestic ? "DOM" : "INT";
+            document.getElementById("bpOrigin").textContent = f.origin; document.getElementById("bpOriginCity").textContent = orig.city || "";
+            document.getElementById("bpDest").textContent = f.dest; document.getElementById("bpDestCity").textContent = dest.city || "";
+            document.getElementById("bpDepTime").textContent = f.depTime; document.getElementById("bpArrTime").textContent = f.arrTime;
+            document.getElementById("bpDuration").textContent = formatDuration(f.durationMin);
+            document.getElementById("bpDistance").textContent = `${(f.distance || 0).toLocaleString()} km`;
+            document.getElementById("bpAirline").textContent = f.airline; document.getElementById("bpAircraft").textContent = f.aircraft;
+            document.getElementById("bpTail").textContent = f.tail || "—"; document.getElementById("bpCabin").textContent = f.cabin;
+            document.getElementById("bpSeat").textContent = f.seat || "—"; document.getElementById("bpCo2").textContent = `${((f.co2Kg || 0) / 1000).toFixed(2)} t`;
+            document.getElementById("bpNotes").textContent = f.notes || "No remarks recorded.";
+            document.getElementById("boardingPassDrawer").classList.remove("is-closed");
+        }
+
+        // Ledger Table (Fix #3: UNVERIFIED badge)
+        function renderAllFlightsTable() {
+            const tbody = document.getElementById("allFlightsTableBody"), empty = document.getElementById("allFlightsEmpty"), badge = document.getElementById("allFlightsCountBadge"), note = document.getElementById("allFlightsFilteredNote");
+            if (!tbody) return;
+            const q = (document.getElementById("flightSearchInput")?.value || "").trim().toLowerCase();
+            const acQ = (document.getElementById("aircraftTailSearchInput")?.value || "").trim().toLowerCase();
+            const sorted = [...flights].sort((a, b) => (b.date || "").localeCompare(a.date || "")).filter(f => {
+                const m1 = !q || [f.flightNumber, f.origin, f.dest, f.airline, f.cabin, f.seat, f.notes].some(v => (v || "").toLowerCase().includes(q));
+                const m2 = !acQ || [f.aircraft, f.tail].some(v => (v || "").toLowerCase().includes(acQ));
+                return m1 && m2;
+            });
+            badge.textContent = `${flights.length} flights`;
+            note.textContent = `Showing ${sorted.length} of ${flights.length} logged flights`;
+            if (!sorted.length) { tbody.innerHTML = ""; empty?.classList.remove("hidden"); return; }
+            empty?.classList.add("hidden");
+            tbody.innerHTML = sorted.map(f => {
+                const unverified = (f.distance || 0) === 0;
+                return `<tr class="hover:bg-white/[0.025]">
+                    <td class="px-6 py-4 font-mono text-xs text-taupe tabular-nums">${f.date}</td>
+                    <td class="px-4 py-4 font-mono text-xs text-rosewood">${f.flightNumber}</td>
+                    <td class="px-4 py-4 font-mono text-xs text-alabaster">${f.origin} → ${f.dest} ${unverified ? `<span class="ml-1.5 px-1.5 py-0.5 rounded-[2px] border border-amber-400/50 bg-amber-500/15 text-[9px] uppercase text-amber-300">UNVERIFIED</span>` : ""}</td>
+                    <td class="px-4 py-4 font-mono text-xs text-taupe tabular-nums">${f.depTime} / ${f.arrTime}</td>
+                    <td class="px-4 py-4 font-mono text-xs text-alabaster/90 tabular-nums">${formatDuration(f.durationMin)}</td>
+                    <td class="px-4 py-4 font-mono text-xs text-alabaster text-right tabular-nums">${(f.distance || 0).toLocaleString()} km</td>
+                    <td class="px-4 py-4 text-xs text-alabaster/90">${f.airline} <span class="font-mono text-taupe">· ${f.aircraft}</span></td>
+                    <td class="px-4 py-4 font-mono text-xs text-taupe">${f.cabin}${f.seat ? ` · ${f.seat}` : ""}</td>
+                    <td class="px-4 py-4 text-center"><div class="inline-flex gap-1.5"><button type="button" data-bp-id="${f.id}" class="px-2 py-1 rounded-[2px] border border-velvet/55 text-[10px] font-mono uppercase text-rosewood cursor-pointer">Pass</button><button type="button" data-del-id="${f.id}" class="px-2 py-1 rounded-[2px] border border-velvet/45 text-[10px] font-mono uppercase text-taupe cursor-pointer">Del</button></div></td>
+                </tr>`;
+            }).join("");
+            tbody.querySelectorAll("[data-bp-id]").forEach(btn => btn.addEventListener("click", () => openBoardingDrawer(Number(btn.dataset.bpId))));
+            tbody.querySelectorAll("[data-del-id]").forEach(btn => btn.addEventListener("click", () => {
+                flights = flights.filter(f => f.id !== Number(btn.dataset.delId));
+                saveLocalFlights(); refreshAll(); renderAllFlightsTable();
+                showToast("Flight removed", "wine");
+            }));
+        }
+
+        // Fix #1 & #2: CSV Import with online airport lookup
+        async function importFlightDiaryCsv(file) {
+            const text = await file.text();
+            const rows = parseCsvText(text);
+            if (!rows.length) { showToast("CSV file is empty or invalid", "wine"); return; }
+
+            showToast(`Importing ${rows.length} CSV flights & resolving airports...`, "velvet");
+
+            // Collect missing airport codes first
+            const missingCodes = new Map();
+            const parsedEntries = rows.map((r, idx) => {
+                const origInfo = extractAirportCodesFromString(r["from"] || r["origin"] || "");
+                const destInfo = extractAirportCodesFromString(r["to"] || r["dest"] || r["destination"] || "");
+                if (origInfo.code && !AIRPORTS[origInfo.code]) missingCodes.set(origInfo.code, origInfo.label);
+                if (destInfo.code && !AIRPORTS[destInfo.code]) missingCodes.set(destInfo.code, destInfo.label);
+                return {
+                    id: Date.now() + idx + Math.random(),
+                    date: (r["date"] || "2026-01-01").slice(0, 10),
+                    flightNumber: (r["flight number"] || r["flight_number"] || "CSV").toUpperCase(),
+                    origin: origInfo.code,
+                    dest: destInfo.code,
+                    depTime: (r["dep time"] || r["dep_time"] || "--:--").slice(0, 5),
+                    arrTime: (r["arr time"] || r["arr_time"] || "--:--").slice(0, 5),
+                    durationMin: parseDurationToMinutes(r["duration"] || ""),
+                    airline: r["airline"] || "Unknown",
+                    aircraft: r["aircraft"] || "Unknown",
+                    cabin: mapFlightClassToCabin(r["flight class"] || r["flight_class"] || r["cabin"] || ""),
+                    seat: (r["seat number"] || r["seat_number"] || r["seat"] || "").toUpperCase(),
+                    tail: (r["registration"] || r["tail"] || "").toUpperCase(),
+                    notes: r["note"] || r["notes"] || ""
+                };
+            });
+
+            // Lookup missing airports online in parallel batches
+            const codesArr = Array.from(missingCodes.entries());
+            for (let i = 0; i < codesArr.length; i += 6) {
+                await Promise.all(codesArr.slice(i, i + 6).map(([code, label]) => resolveAirportOnline(code, label)));
+            }
+
+            const normalized = parsedEntries.map(normalizeFlight);
+            flights = [...normalized, ...flights];
+            saveLocalFlights();
+            refreshAll();
+            renderAllFlightsTable();
+            showToast(`Imported ${normalized.length} flights from CSV`, "sage");
+        }
+
+        // Fix #4: Double-Warning Clear All Flow
+        let clearWarningStep = 1;
+        function openClearAllWarning() {
+            clearWarningStep = 1;
+            syncClearWarningModal();
+            document.getElementById("clearAllWarningModal")?.classList.remove("hidden-modal");
+        }
+        function syncClearWarningModal() {
+            const cb = document.getElementById("clearWarningCheckbox");
+            const btn = document.getElementById("confirmClearWarningBtn");
+            cb.checked = false;
+            btn.disabled = true;
+            if (clearWarningStep === 1) {
+                document.getElementById("clearWarningStepLabel").textContent = "Warning 1 of 2";
+                document.getElementById("clearWarningTitle").textContent = "Clear All Flights?";
+                document.getElementById("clearWarningBody").textContent = `You are about to delete all ${flights.length} flights from your ledger. Please acknowledge this first warning.`;
+                document.getElementById("clearWarningCheckboxLabel").textContent = "I acknowledge Warning 1 of 2: all flight entries will be removed.";
+                btn.textContent = "Continue to Warning 2 of 2";
+            } else {
+                document.getElementById("clearWarningStepLabel").textContent = "Warning 2 of 2 · Final Notice";
+                document.getElementById("clearWarningTitle").textContent = "Final Confirmation Required";
+                document.getElementById("clearWarningBody").textContent = "This action cannot be undone from the UI. Confirm once more to permanently wipe your flight log.";
+                document.getElementById("clearWarningCheckboxLabel").textContent = "I acknowledge Warning 2 of 2: permanently clear all flights now.";
+                btn.textContent = "Permanently Clear All Flights";
+            }
+        }
+
+        function refreshAll() {
+            populateBannerYearFilter();
+            renderStatsBanner();
+            renderHighlights();
+            renderCorridorsAndRecent();
+            renderMap(false);
+            renderCharts();
+        }
+
+        // Theme Picker
+        let activeThemeId = "bordeaux";
+        function applyLuxuryTheme(themeId) {
+            const theme = LUXURY_THEMES.find(t => t.id === themeId) || LUXURY_THEMES[0];
+            activeThemeId = theme.id;
+            const root = document.documentElement;
+            root.style.setProperty("--theme-accent", theme.accent);
+            root.style.setProperty("--theme-accent-bright", theme.bright);
+            root.style.setProperty("--theme-accent-deep", theme.deep);
+            root.style.setProperty("--theme-accent-wine", theme.wine);
+            root.style.setProperty("--theme-glow-rgb", theme.glowRgb);
+            root.style.setProperty("--theme-ambient-rgb", theme.ambientRgb);
+            root.style.setProperty("--theme-chart-bar", theme.bar);
+            root.style.setProperty("--theme-chart-fill", theme.fill);
+            document.getElementById("dynamicThemeOverrides").textContent = `
+                .bg-velvet { background-color: var(--theme-accent) !important; }
+                .hover\\:bg-velvet:hover { background-color: var(--theme-accent) !important; }
+                .bg-plum { background-color: var(--theme-accent-deep) !important; }
+                .text-rosewood { color: var(--theme-accent-bright) !important; }
+                .hover\\:text-rosewood:hover { color: var(--theme-accent-bright) !important; }
+                .border-velvet\\/55 { border-color: var(--theme-accent) !important; }
+            `;
+            document.getElementById("activeThemeDot").style.background = theme.swatch;
+            const list = document.getElementById("themeList");
+            if (list) {
+                list.innerHTML = LUXURY_THEMES.map(t => `<button type="button" data-theme-id="${t.id}" class="w-full px-3 py-2 flex items-center gap-3 text-left text-xs ${t.id === activeThemeId ? "text-alabaster bg-white/[0.06]" : "text-taupe hover:text-alabaster"} cursor-pointer"><span class="w-3 h-3 rounded-full" style="background:${t.swatch}"></span><span>${t.name}</span></button>`).join("");
+                list.querySelectorAll("[data-theme-id]").forEach(btn => btn.addEventListener("click", () => {
+                    applyLuxuryTheme(btn.dataset.themeId);
+                    localStorage.setItem(THEME_STORAGE_KEY, btn.dataset.themeId);
+                    document.getElementById("themePopover")?.classList.remove("is-open");
+                    renderMap(false); renderCharts();
+                }));
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            const savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "bordeaux";
+            applyLuxuryTheme(savedTheme);
+            initMainMap();
+            refreshAll();
+
+            // IntersectionObserver for Stats Banner count-up from 0 on every re-entry
+            const bannerEl = document.getElementById("telemetryBannerSection");
+            if (bannerEl && "IntersectionObserver" in window) {
+                const bannerObs = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            bannerIsInView = true;
+                            bannerEl.classList.add("is-visible");
+                            animateStatsBannerFromZero();
+                        } else {
+                            bannerIsInView = false;
+                            bannerEl.classList.remove("is-visible");
+                            resetBannerToZero();
+                        }
+                    });
+                }, { threshold: 0.15 });
+                bannerObs.observe(bannerEl);
+            } else {
+                bannerIsInView = true;
+                bannerEl?.classList.add("is-visible");
+                animateStatsBannerFromZero();
+            }
+
+            document.getElementById("flightActivitySection")?.classList.add("is-visible");
+            document.getElementById("corridorsSection")?.classList.add("is-visible");
+
+            // Theme popover
+            document.getElementById("footerThemeBtn")?.addEventListener("click", (e) => {
+                e.stopPropagation();
+                document.getElementById("themePopover")?.classList.toggle("is-open");
+            });
+            document.addEventListener("click", () => document.getElementById("themePopover")?.classList.remove("is-open"));
+
+            // Year dropdown
+            document.getElementById("bannerYearBtn")?.addEventListener("click", (e) => {
+                e.stopPropagation();
+                document.getElementById("bannerYearMenu")?.classList.toggle("is-open");
+            });
+
+            // Chart metric toggle
+            document.querySelectorAll(".chart-metric-btn").forEach(btn => btn.addEventListener("click", () => {
+                activeChartMetric = btn.dataset.chartMetric || "flights";
+                document.querySelectorAll(".chart-metric-btn").forEach(b => {
+                    const active = b.dataset.chartMetric === activeChartMetric;
+                    b.classList.toggle("bg-velvet", active); b.classList.toggle("text-alabaster", active); b.classList.toggle("text-taupe", !active);
+                });
+                renderCharts();
+            }));
+
+            // Ledger modal
+            document.getElementById("openAllFlightsBtn")?.addEventListener("click", () => { renderAllFlightsTable(); document.getElementById("allFlightsModal")?.classList.remove("hidden-modal"); });
+            document.getElementById("previewOpenLedgerBtn")?.addEventListener("click", () => { renderAllFlightsTable(); document.getElementById("allFlightsModal")?.classList.remove("hidden-modal"); });
+            ["closeAllFlightsBtn", "closeAllFlightsFooterBtn"].forEach(id => document.getElementById(id)?.addEventListener("click", () => document.getElementById("allFlightsModal")?.classList.add("hidden-modal")));
+            document.getElementById("flightSearchInput")?.addEventListener("input", renderAllFlightsTable);
+            document.getElementById("aircraftTailSearchInput")?.addEventListener("input", renderAllFlightsTable);
+
+            // CSV Import triggers
+            const csvInput = document.getElementById("ledgerCsvInput");
+            document.getElementById("ledgerImportCsvBtn")?.addEventListener("click", () => csvInput?.click());
+            document.getElementById("syncImportCsvBtn")?.addEventListener("click", () => csvInput?.click());
+            csvInput?.addEventListener("change", async (e) => {
+                const file = e.target.files?.[0];
+                if (file) await importFlightDiaryCsv(file);
+                e.target.value = "";
+            });
+
+            // Clear All double-warning flow
+            document.getElementById("ledgerClearAllBtn")?.addEventListener("click", openClearAllWarning);
+            document.getElementById("clearWarningCheckbox")?.addEventListener("change", (e) => {
+                document.getElementById("confirmClearWarningBtn").disabled = !e.target.checked;
+            });
+            document.getElementById("confirmClearWarningBtn")?.addEventListener("click", () => {
+                if (clearWarningStep === 1) {
+                    clearWarningStep = 2;
+                    syncClearWarningModal();
+                } else {
+                    flights = [];
+                    saveLocalFlights();
+                    document.getElementById("clearAllWarningModal")?.classList.add("hidden-modal");
+                    refreshAll();
+                    renderAllFlightsTable();
+                    showToast("All flights cleared from ledger", "wine");
+                }
+            });
+            ["closeClearWarningBtn", "cancelClearWarningBtn"].forEach(id => document.getElementById(id)?.addEventListener("click", () => document.getElementById("clearAllWarningModal")?.classList.add("hidden-modal")));
+
+            // Boarding drawer
+            ["closeBoardingDrawerBtn", "closeBoardingFooterBtn"].forEach(id => document.getElementById(id)?.addEventListener("click", () => document.getElementById("boardingPassDrawer")?.classList.add("is-closed")));
+            document.getElementById("bpDeleteBtn")?.addEventListener("click", () => {
+                if (activeBoardingFlightId === null) return;
+                flights = flights.filter(f => f.id !== activeBoardingFlightId);
+                saveLocalFlights();
+                document.getElementById("boardingPassDrawer")?.classList.add("is-closed");
+                refreshAll(); renderAllFlightsTable();
+                showToast("Flight deleted", "wine");
+            });
+
+            // Top 5 modal
+            ["closeTopFiveBtn", "closeTopFiveFooterBtn"].forEach(id => document.getElementById(id)?.addEventListener("click", () => document.getElementById("topFiveModal")?.classList.add("hidden-modal")));
+
+            // Passport modal
+            document.getElementById("openPassportBtn")?.addEventListener("click", () => {
+                const s = computeStats(flights);
+                document.getElementById("passportStatFlights").textContent = s.totalFlights;
+                document.getElementById("passportStatKm").textContent = s.totalKm.toLocaleString();
+                document.getElementById("passportStatHours").textContent = Math.floor(s.totalDurationMin / 60);
+                document.getElementById("passportStatMins").textContent = String(Math.round(s.totalDurationMin % 60)).padStart(2, "0");
+                document.getElementById("passportStatAirports").textContent = s.uniqueAirports;
+                document.getElementById("passportModal")?.classList.remove("hidden-modal");
+                setTimeout(() => {
+                    const el = document.getElementById("passportMap");
+                    if (el && !passportMap && typeof L !== "undefined") {
+                        passportMap = L.map(el, { center: [22, -15], zoom: 1, zoomControl: false, attributionControl: false });
+                        passportRouteGroup = L.layerGroup().addTo(passportMap);
+                        passportMarkerGroup = L.layerGroup().addTo(passportMap);
+                    }
+                    syncPassportTileLayer();
+                    passportMap?.invalidateSize();
+                    if (passportRouteGroup && passportMarkerGroup) populateMapLayers(passportRouteGroup, passportMarkerGroup, false);
+                    document.getElementById("passportGeneratingState")?.classList.add("hidden");
+                    document.getElementById("passportContent")?.classList.add("is-revealed");
+                }, 220);
+            });
+            document.getElementById("closePassportBtn")?.addEventListener("click", () => document.getElementById("passportModal")?.classList.add("hidden-modal"));
+
+            // Sync & Share modals
+            document.getElementById("openSyncBtn")?.addEventListener("click", () => document.getElementById("syncModal")?.classList.remove("hidden-modal"));
+            document.getElementById("closeSyncBtn")?.addEventListener("click", () => document.getElementById("syncModal")?.classList.add("hidden-modal"));
+            document.getElementById("openShareBtn")?.addEventListener("click", () => {
+                document.getElementById("shareLinkInput").value = window.location.href;
+                document.getElementById("shareStatsModal")?.classList.remove("hidden-modal");
+            });
+            document.getElementById("closeShareStatsBtn")?.addEventListener("click", () => document.getElementById("shareStatsModal")?.classList.add("hidden-modal"));
+
+            // Export JSON
+            ["exportJsonBtn", "quickExportJsonBtn"].forEach(id => document.getElementById(id)?.addEventListener("click", () => {
+                const blob = new Blob([JSON.stringify(flights, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a"); a.href = url; a.download = "aerolog-flights.json"; a.click();
+                URL.revokeObjectURL(url);
+                showToast("Exported JSON backup", "sage");
+            }));
+
+            // Import JSON
+            document.getElementById("importJsonInput")?.addEventListener("change", async (e) => {
+                const file = e.target.files?.[0]; if (!file) return;
+                try {
+                    const data = JSON.parse(await file.text());
+                    if (Array.isArray(data)) {
+                        flights = data.map(normalizeFlight);
+                        saveLocalFlights(); refreshAll(); renderAllFlightsTable();
+                        showToast(`Imported ${flights.length} flights from JSON`, "sage");
+                    }
+                } catch (err) { showToast("Invalid JSON file", "wine"); }
+                e.target.value = "";
+            });
+
+            // Wizard
+            let step = 1;
+            const syncWizard = () => {
+                [1, 2, 3].forEach(n => document.getElementById(`wizardStep${n}`)?.classList.toggle("hidden", n !== step));
+                document.getElementById("wizardBackBtn")?.classList.toggle("hidden", step === 1);
+                document.getElementById("wizardNextBtn")?.classList.toggle("hidden", step === 3);
+                document.getElementById("submitFlightBtn")?.classList.toggle("hidden", step !== 3);
+            };
+            document.getElementById("openModalBtn")?.addEventListener("click", () => {
+                step = 1; syncWizard();
+                document.getElementById("fDate").value = new Date().toISOString().slice(0, 10);
+                document.getElementById("addFlightModal")?.classList.remove("hidden-modal");
+            });
+            ["closeModalBtn", "cancelModalBtn"].forEach(id => document.getElementById(id)?.addEventListener("click", () => document.getElementById("addFlightModal")?.classList.add("hidden-modal")));
+            document.getElementById("wizardNextBtn")?.addEventListener("click", () => { step = Math.min(3, step + 1); syncWizard(); });
+            document.getElementById("wizardBackBtn")?.addEventListener("click", () => { step = Math.max(1, step - 1); syncWizard(); });
+
+            document.getElementById("addFlightForm")?.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const origin = (document.getElementById("fOrigin")?.value || "").trim().toUpperCase();
+                const dest = (document.getElementById("fDest")?.value || "").trim().toUpperCase();
+                if (!origin || !dest) return;
+                if (!AIRPORTS[origin]) { showToast(`Looking up ${origin} online...`, "velvet"); await resolveAirportOnline(origin); }
+                if (!AIRPORTS[dest]) { showToast(`Looking up ${dest} online...`, "velvet"); await resolveAirportOnline(dest); }
+                const entry = normalizeFlight({
+                    id: Date.now(),
+                    date: document.getElementById("fDate")?.value || "2026-01-01",
+                    flightNumber: (document.getElementById("fNumber")?.value || "NEW").trim().toUpperCase(),
+                    origin, dest,
+                    depTime: document.getElementById("fDepTime")?.value || "09:00",
+                    arrTime: document.getElementById("fArrTime")?.value || "12:00",
+                    airline: document.getElementById("fAirline")?.value || "Air Canada",
+                    aircraft: document.getElementById("fAircraft")?.value || "A320neo",
+                    cabin: document.getElementById("fCabin")?.value || "Economy",
+                    seat: document.getElementById("fSeat")?.value || "",
+                    tail: document.getElementById("fTail")?.value || "",
+                    notes: document.getElementById("fNotes")?.value || ""
+                });
+                flights = [entry, ...flights];
+                saveLocalFlights();
+                document.getElementById("addFlightModal")?.classList.add("hidden-modal");
+                refreshAll();
+                showToast(`Logged ${entry.flightNumber} (${origin} → ${dest})`, "sage");
+            });
+
+            document.getElementById("resetDataBtn")?.addEventListener("click", () => {
+                flights = DEFAULT_FLIGHTS.map(normalizeFlight);
+                saveLocalFlights(); refreshAll();
+                showToast("Sample flights restored", "sage");
+            });
+
+            document.getElementById("resetCardOrderBtn")?.addEventListener("click", () => {
+                highlightOrder = [...DEFAULT_HIGHLIGHT_ORDER];
+                manualFlipOverride.clear();
+                renderHighlights();
+                showToast("Highlight order reset", "sage");
+            });
+
+            // UTC clock
+            const tickClock = () => {
+                const now = new Date();
+                const el = document.getElementById("mapUtcClock");
+                if (el) el.textContent = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")} UTC`;
+            };
+            tickClock(); setInterval(tickClock, 30000);
+        });
+    </script>
+</body>
+</html>
