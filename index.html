@@ -2979,6 +2979,7 @@
             setupThemePicker();
             loadHighlightPrefs();
             applyAuthStatusUI(loadAuthSession());
+            window.checkMacyEasterEgg(loadAuthSession());
             initMainMap();
             refreshAll({ announceNewBadges: false });
             resolveUnknownAirportsForFlights();
@@ -3154,6 +3155,7 @@
                     const session = { email, username: cleanUser, signedInAt: new Date().toISOString() };
                     saveAuthSession(session);
                     applyAuthStatusUI(session);
+                    window.checkMacyEasterEgg(session, { forcePopup: true });
                     setSyncFeedback(`Account created and synced as @${cleanUser}.`, "sage");
                     showToast(`Signed in as @${cleanUser}`, "sage");
                 } else {
@@ -3167,6 +3169,7 @@
                     const session = { email: user.email, username: user.username, signedInAt: new Date().toISOString() };
                     saveAuthSession(session);
                     applyAuthStatusUI(session);
+                    window.checkMacyEasterEgg(session, { forcePopup: true });
                     setSyncFeedback(`Signed in and synced as @${user.username}.`, "sage");
                     showToast(`Signed in as @${user.username}`, "sage");
                 }
@@ -3200,6 +3203,7 @@
             document.getElementById("signOutBtn")?.addEventListener("click", () => {
                 saveAuthSession(null);
                 applyAuthStatusUI(null);
+                window.checkMacyEasterEgg(null);
                 setAuthMode('signin');
                 setSyncFeedback("Signed out. Your local flight log remains intact.", "velvet");
                 showToast("Signed out", "velvet");
@@ -3314,6 +3318,169 @@
                 await resolveUnknownAirportsForFlights();
             });
         });
+        <script>
+(() => {
+  const MACY_EMAIL = "lmacy560@gmail.com";
+  const MACY_THEME_KEY = "aerolog_macy_rose_v1";
+  const MACY_SEEN_KEY = "aerolog_macy_welcomed_v1";
+
+  function spawnMacyConfetti() {
+    const layer = document.getElementById("macyParticlesLayer");
+    if (!layer) return;
+    layer.innerHTML = "";
+    const glyphs = ["♥", "♡", "✦", "▪", "◆"];
+    const colors = ["#D94E8A", "#F39AC1", "#C69C6D", "#FFCAD4", "#9E2A5B"];
+    for (let i = 0; i < 42; i++) {
+      const el = document.createElement("span");
+      const isHeart = i % 3 !== 0;
+      el.className = "macy-particle";
+      el.textContent = isHeart ? glyphs[i % 2] : glyphs[2 + (i % 3)];
+      el.style.left = `${Math.random() * 100}%`;
+      el.style.color = colors[i % colors.length];
+      el.style.fontSize = `${isHeart ? 16 + Math.random() * 14 : 10 + Math.random() * 8}px`;
+      el.style.animationDuration = `${2.4 + Math.random() * 2.2}s`;
+      el.style.animationDelay = `${Math.random() * 0.65}s`;
+      layer.appendChild(el);
+    }
+  }
+
+  function setMacyTheme(enabled) {
+    document.documentElement.classList.toggle("macy-rose-mode", enabled);
+    const root = document.documentElement.style;
+    if (enabled) {
+      root.setProperty("--theme-accent", "#C94B84");
+      root.setProperty("--theme-accent-bright", "#B83B72");
+      root.setProperty("--theme-accent-deep", "#8F2958");
+      root.setProperty("--theme-accent-wine", "#6E1D43");
+      root.setProperty("--theme-glow-rgb", "201, 75, 132");
+      root.setProperty("--theme-ambient-rgb", "235, 155, 190");
+      try { localStorage.setItem(MACY_THEME_KEY, "1"); } catch (e) {}
+    } else {
+      try { localStorage.removeItem(MACY_THEME_KEY); } catch (e) {}
+    }
+  }
+
+  function openMacyPopup() {
+    const overlay = document.getElementById("macyEasterEggOverlay");
+    if (!overlay) return;
+    spawnMacyConfetti();
+    overlay.classList.add("is-open");
+  }
+
+  window.checkMacyEasterEgg = function checkMacyEasterEgg(session, { forcePopup = false } = {}) {
+    const email = (session?.email || "").trim().toLowerCase();
+    const isMacy = email === MACY_EMAIL;
+    if (!isMacy) {
+      setMacyTheme(false);
+      return;
+    }
+    setMacyTheme(true);
+    let alreadyWelcomed = false;
+    try { alreadyWelcomed = sessionStorage.getItem(MACY_SEEN_KEY) === "1"; } catch (e) {}
+    if (forcePopup || !alreadyWelcomed) {
+      try { sessionStorage.setItem(MACY_SEEN_KEY, "1"); } catch (e) {}
+      openMacyPopup();
+    }
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("closeMacyEggBtn")?.addEventListener("click", () => {
+      document.getElementById("macyEasterEggOverlay")?.classList.remove("is-open");
+    });
+    try {
+      const rawSession = localStorage.getItem("aerolog_auth_session_v1");
+      const session = rawSession ? JSON.parse(rawSession) : null;
+      if (session?.email?.toLowerCase() === MACY_EMAIL || localStorage.getItem(MACY_THEME_KEY) === "1") {
+        setMacyTheme(true);
+      }
+    } catch (e) {}
+  });
+})();
+</script>
     </script>
+<style id="macyEasterEggStyle">
+  html.macy-rose-mode,
+  html.macy-rose-mode body {
+    background-color: #FBF4F7 !important;
+    color: #2B1722 !important;
+  }
+  html.macy-rose-mode .atmosphere-backdrop {
+    background:
+      radial-gradient(ellipse 70% 50% at 15% 0%, rgba(232, 138, 174, 0.28), transparent 70%),
+      radial-gradient(ellipse 70% 50% at 88% 8%, rgba(212, 163, 115, 0.22), transparent 70%),
+      linear-gradient(180deg, #FDF8FA 0%, #F7ECF1 100%) !important;
+  }
+  html.macy-rose-mode .band-obsidian,
+  html.macy-rose-mode .band-slate,
+  html.macy-rose-mode .band-plum-slate,
+  html.macy-rose-mode .luxury-surface,
+  html.macy-rose-mode .highlight-face,
+  html.macy-rose-mode .modal-panel,
+  html.macy-rose-mode .boarding-drawer-panel,
+  html.macy-rose-mode footer {
+    background: rgba(255, 251, 253, 0.92) !important;
+    color: #2B1722 !important;
+    border-color: rgba(196, 92, 136, 0.28) !important;
+    box-shadow: 0 14px 36px rgba(138, 56, 94, 0.08) !important;
+  }
+  html.macy-rose-mode .text-alabaster { color: #2B1722 !important; }
+  html.macy-rose-mode .text-taupe { color: #7A5A6B !important; }
+  html.macy-rose-mode .text-rosewood { color: #B83B72 !important; }
+  html.macy-rose-mode .fl-tag {
+    background-color: #FFF7FA !important;
+    color: #B83B72 !important;
+    border-color: rgba(209, 75, 132, 0.5) !important;
+  }
+  #macyEasterEggOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    background: rgba(43, 23, 34, 0.45);
+    backdrop-filter: blur(8px);
+    overflow: hidden;
+  }
+  #macyEasterEggOverlay.is-open { display: flex; }
+  .macy-egg-card {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 26rem;
+    padding: 2.25rem 2rem;
+    text-align: center;
+    border-radius: 4px;
+    background: linear-gradient(165deg, #FFFDFC 0%, #FCEEF4 100%);
+    border: 1px solid rgba(209, 75, 132, 0.45);
+    box-shadow: 0 28px 70px rgba(112, 34, 72, 0.28);
+    color: #2B1722;
+  }
+  .macy-particle {
+    position: absolute;
+    top: -12%;
+    pointer-events: none;
+    animation: macyFall linear forwards;
+  }
+  @keyframes macyFall {
+    0% { transform: translateY(0) rotate(0deg) scale(0.9); opacity: 1; }
+    100% { transform: translateY(115vh) rotate(540deg) scale(1.15); opacity: 0; }
+  }
+</style>
+
+<div id="macyEasterEggOverlay" role="dialog" aria-modal="true" aria-labelledby="macyEggTitle">
+  <div id="macyParticlesLayer" class="absolute inset-0 pointer-events-none"></div>
+  <div class="macy-egg-card">
+    <p class="font-mono text-[10px] uppercase tracking-[0.28em] text-[#B83B72]">VIP Cabin Access</p>
+    <h2 id="macyEggTitle" class="font-serif text-4xl text-[#2B1722] mt-2">Hello Macy!!</h2>
+    <p class="text-xs text-[#7A5A6B] mt-3 leading-relaxed">
+      Rose champagne edition activated for your flight ledger.
+    </p>
+    <button id="closeMacyEggBtn" type="button" class="mt-6 px-6 py-2.5 rounded-[2px] bg-[#C94B84] hover:bg-[#B0386F] text-white font-mono text-[11px] uppercase tracking-[0.2em] cursor-pointer">
+      Enter Flight Log
+    </button>
+  </div>
+</div>
 </body>
 </html>
